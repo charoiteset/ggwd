@@ -22,9 +22,9 @@ import (
 
 	_ "github.com/ebitengine/hideconsole"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/thread"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // RegularTermination represents a regular termination.
@@ -86,6 +86,8 @@ type UserInterface struct {
 	// runOptions are the process-wide options RunApp was given. Window creation reads the
 	// parts of them that are not per window, like the X11 names.
 	runOptions *RunOptions
+	renderer   renderer.Renderer
+	needs      renderer.Needs
 
 	// events are the events queued for the app, in order.
 	eventsMu sync.Mutex
@@ -145,19 +147,16 @@ func newUserInterface() (*UserInterface, error) {
 }
 
 type RunOptions struct {
-	GraphicsLibrary host.GraphicsLibrary
+	Renderer renderer.Renderer
 	// InitUnfocused is read by the browser at initialization. Desktop windows use
 	// WindowOptions.Unfocused instead.
 	InitUnfocused bool
 	// ScreenTransparent is read by the browser at initialization. Desktop windows use
 	// WindowOptions.Transparent instead.
-	ScreenTransparent bool
-	SkipTaskbar       bool
-	SingleThread      bool
-	DisableHiDPI      bool
-	// ColorSpace is the color space of the screen. The zero value (host.ColorSpaceDefault)
-	// resolves to host.ColorSpaceSRGB on all platforms.
-	ColorSpace               host.ColorSpace
+	ScreenTransparent        bool
+	SkipTaskbar              bool
+	SingleThread             bool
+	DisableHiDPI             bool
 	ApplePressAndHoldEnabled bool
 	X11ClassName             string
 	X11InstanceName          string
@@ -220,6 +219,7 @@ func (u *UserInterface) WaylandDisplay() uintptr {
 func (u *UserInterface) startApp(app App, options *RunOptions) {
 	u.app = app
 	u.runOptions = options
+	u.renderer = options.Renderer
 }
 
 // watchSystemColorMode queues a SystemColorModeEvent whenever the system's color mode changes,

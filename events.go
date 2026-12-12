@@ -18,9 +18,9 @@ import (
 	"image"
 	"io/fs"
 
-	"github.com/ironpark/ggfx"
-	"github.com/ironpark/ggfx/host"
+	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/ui"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // Event is what a Handler receives. Every event but StartEvent, WakeEvent, SystemColorModeEvent,
@@ -65,23 +65,32 @@ type QuitEvent struct{}
 // the way back to a window the app hid. It is for no window, and only macOS reports it.
 type ReopenEvent struct{}
 
-// FrameEvent asks the handler to draw Screen. Screen is in physical pixels; Scale converts
-// device-independent pixels to physical pixels. Screen is valid during the event only.
-//
-// Kept reports that Screen holds what the last frame presented, and only what changed since
-// needs drawing over it; else it is cleared, for a frame drawn whole. Only a graphics driver that
-// can keep a frame, as Metal does, reports it.
-// SetDamage, called while the frame is drawn, gives the parts of it in physical pixels that differ
-// from the frame before, for the present to show those alone; not called, all of it shows.
-// SetLoops, non-nil only when the surface supports compositor-driven native loops (macOS Metal
-// swap chain), updates the native loop sublayers atomically with this frame's presentation.
+// FrameEvent asks the handler to draw a window. Width and Height are physical
+// pixels. Scale converts device-independent pixels to physical pixels.
+// Surface is prepared for this event only and is nil with renderer.None.
+// Only the built-in renderer fills the deprecated fields.
 type FrameEvent struct {
-	Window    *Window
-	Screen    *ggfx.Image
-	Scale     float64
-	Kept      bool
+	Window        *Window
+	Width, Height int
+	Scale         float64
+	Surface       renderer.Surface
+
+	// Screen is valid during the event only.
+	//
+	// Deprecated: use the renderer's own accessor.
+	Screen *ggfxrenderer.Image
+	// Kept reports whether Screen retains the previous frame.
+	//
+	// Deprecated: use the renderer's own accessor.
+	Kept bool
+	// SetDamage marks changed regions in physical pixels. By default the whole frame is presented.
+	//
+	// Deprecated: use the renderer's own accessor.
 	SetDamage func(rects []image.Rectangle)
-	SetLoops  func(loops []host.NativeLoop) bool
+	// SetLoops updates compositor-driven sublayers with this presentation, or is nil if unsupported.
+	//
+	// Deprecated: use the renderer's own accessor.
+	SetLoops func(loops []ggfxrenderer.NativeLoop) bool
 }
 
 // ResizeEvent reports that the client area size or the scale changed. A window gets one right

@@ -27,9 +27,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/file"
 	"github.com/ironpark/ggwd/internal/glfw"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 func driverCursorModeToGLFWCursorMode(mode CursorMode) int {
@@ -65,7 +65,7 @@ type glfwBackend struct {
 	snapshot atomic.Pointer[windowSnapshot]
 
 	// surface is the driver's presentation target for this window.
-	surface *host.Surface
+	surface renderer.Surface
 
 	// context drives the frames of this window.
 	context *eventContext

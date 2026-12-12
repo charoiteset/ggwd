@@ -34,6 +34,7 @@ import (
 	ggfxremote "github.com/ironpark/ggfx/remote"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/file"
+	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/hook"
 	"github.com/ironpark/ggwd/internal/thread"
 	"github.com/ironpark/ggwd/remote"
@@ -704,11 +705,9 @@ func (r *remoteUI) frame(input uint64) error {
 		if ok {
 			anyOK = true
 			herr = r.u.app.HandleEvent(FrameEvent{
-				Window:    item.w,
-				Screen:    screen,
-				Scale:     item.cfg.Scale,
-				Kept:      item.w.surface.Kept(),
-				SetDamage: item.w.surface.SetDamage,
+				Window: item.w,
+				Width:  item.cfg.PixelWidth, Height: item.cfg.PixelHeight, Scale: item.cfg.Scale,
+				Surface: ggfxrenderer.LegacyRemote(item.w.surface, screen),
 			})
 			if herr != nil {
 				break

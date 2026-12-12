@@ -17,6 +17,7 @@ package ggwd
 import (
 	"errors"
 
+	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/ui"
 )
 
@@ -85,7 +86,11 @@ func eventFromUI(ev ui.Event) Event {
 	case ui.ReopenEvent:
 		return ReopenEvent{}
 	case ui.FrameEvent:
-		return FrameEvent{Window: windowFromUI(ev.Window), Screen: ev.Screen, Scale: ev.Scale, Kept: ev.Kept, SetDamage: ev.SetDamage, SetLoops: ev.SetLoops}
+		view, _ := ggfxrenderer.Frame(ev.Surface)
+		return FrameEvent{
+			Window: windowFromUI(ev.Window), Width: ev.Width, Height: ev.Height, Scale: ev.Scale, Surface: ev.Surface,
+			Screen: view.Screen, Kept: view.Kept, SetDamage: view.SetDamage, SetLoops: view.SetLoops,
+		}
 	case ui.ResizeEvent:
 		return ResizeEvent{Window: windowFromUI(ev.Window), Width: ev.Width, Height: ev.Height, Scale: ev.Scale}
 	case ui.MoveEvent:

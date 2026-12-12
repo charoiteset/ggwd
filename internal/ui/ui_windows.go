@@ -24,11 +24,11 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/glfw"
 	"github.com/ironpark/ggwd/internal/microsoftgdk"
 	"github.com/ironpark/ggwd/internal/winver"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 var procGetSystemMetricsForDpi = user32.NewProc("GetSystemMetricsForDpi")
@@ -189,10 +189,10 @@ func (u *glfwBackend) nativeWindow() (uintptr, error) {
 	return uintptr(w), err
 }
 
-// surfaceTarget returns what a surface other than OpenGL's presents to: the window's HWND.
-func (u *glfwBackend) surfaceTarget() (host.SurfaceTarget, error) {
+// surfaceTarget returns the native handles of the window: the window's HWND.
+func (u *glfwBackend) surfaceTarget() (renderer.Target, error) {
 	w, err := u.nativeWindow()
-	return host.HWND(w), err
+	return renderer.Target{Platform: renderer.PlatformWin32, HWND: w}, err
 }
 
 // updateSurfaceWindowState does nothing: only Metal asks what the window is doing.

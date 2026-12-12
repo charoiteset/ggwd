@@ -22,10 +22,10 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/file"
 	"github.com/ironpark/ggwd/internal/hook"
 	"github.com/ironpark/ggwd/internal/thread"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 var (
@@ -72,7 +72,7 @@ type userInterfaceImpl struct {
 	reportedFullscreen bool
 
 	context        *eventContext
-	surface        *host.Surface
+	surface        renderer.Surface
 	closeRequested atomic.Bool
 
 	keyboardLayoutMap js.Value
@@ -333,11 +333,11 @@ func (u *UserInterface) updateImpl(force bool) error {
 			return err
 		}
 	} else {
-		needsSwapBuffers, err := u.context.renderFrame(sw, sh, scale, false)
+		needsSwapBuffers, err := u.context.renderFrame(u.renderer, sw, sh, scale, false)
 		if err != nil {
 			return err
 		}
-		if err := u.pacer.flushCommandsAndWait(needsSwapBuffers, 0); err != nil {
+		if err := u.pacer.flushCommandsAndWait(u.renderer, needsSwapBuffers, 0); err != nil {
 			return err
 		}
 	}
@@ -839,14 +839,10 @@ func (u *UserInterface) initOnMainThread(options *RunOptions) error {
 		canvas.Call("focus")
 	}
 
-	if err := host.Init(&host.Options{
-		GraphicsLibrary: options.GraphicsLibrary,
-		ColorSpace:      options.ColorSpace,
-		SingleThread:    true,
-	}); err != nil {
+	if _, err := u.renderer.Start(renderer.Env{SingleThread: true, MainThread: u.RunOnMainThread}); err != nil {
 		return err
 	}
-	surface, err := host.NewSurface(host.Canvas(canvas), options.ScreenTransparent)
+	surface, err := u.renderer.NewSurface(renderer.Target{Platform: renderer.PlatformBrowser, Canvas: canvas}, options.ScreenTransparent)
 	if err != nil {
 		return err
 	}
@@ -871,7 +867,7 @@ func (u *UserInterface) screenSize() (int, int) {
 	// ResizeObserver's devicePixelContentBoxSize, which is measured in device pixels, once it is
 	// available across browsers.
 	if u.surface != nil {
-		if w, h, ok := u.surface.FramebufferSize(); ok {
+		if w, h, ok := u.surface.DrawableSize(); ok {
 			return w, h
 		}
 	}
@@ -1083,7 +1079,7 @@ func (u *UserInterface) runLoop(options *RunOptions, start func() error) (err er
 	u.setRunning(true)
 	defer u.setRunning(false)
 	defer func() {
-		if termErr := host.Terminate(); termErr != nil {
+		if termErr := u.renderer.Stop(); termErr != nil {
 			err = errors.Join(err, termErr)
 		}
 	}()

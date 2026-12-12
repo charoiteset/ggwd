@@ -15,14 +15,17 @@
 package ggwd
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ironpark/ggfx/host"
+	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/ui"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // Termination is a special error which indicates termination without error.
@@ -30,10 +33,17 @@ var Termination = ui.RegularTermination
 
 // RunOptions are the options of [Run]. The zero value is the default of every option.
 type RunOptions struct {
+	// Renderer draws and presents windows. Use renderer.None for windows without rendering.
+	// In v0.7 nil selects the deprecated built-in ggfx renderer and logs a warning.
+	// In v0.8 an explicit renderer will be required.
+	Renderer renderer.Renderer
+
 	// GraphicsLibrary is the graphics library ggfx draws with.
 	//
 	// The default (zero) value is host.GraphicsLibraryAuto, which lets ggfx choose the graphics library.
-	GraphicsLibrary host.GraphicsLibrary
+	//
+	// Deprecated: configure the renderer directly. Only the built-in renderer uses this option.
+	GraphicsLibrary ggfxrenderer.GraphicsLibrary
 
 	// ColorSpace indicates the color space of the screen.
 	//
@@ -41,7 +51,9 @@ type RunOptions struct {
 	// Otherwise, ColorSpace is ignored.
 	//
 	// The default (zero) value is host.ColorSpaceDefault, which resolves to host.ColorSpaceSRGB on all platforms.
-	ColorSpace host.ColorSpace
+	//
+	// Deprecated: configure the renderer directly. Only the built-in renderer uses this option.
+	ColorSpace ggfxrenderer.ColorSpace
 
 	// SingleThread indicates whether the single thread mode is used explicitly or not.
 	// The single thread mode disables ggwd's thread safety to unlock maximum performance.
@@ -131,18 +143,26 @@ type BrowserOptions struct {
 	DisableHiDPI bool
 }
 
+var warnDefaultRenderer = sync.OnceFunc(func() {
+	slog.Warn("ggwd v0.8 will require RunOptions.Renderer: use ggui/wdfx.Run or renderer.None")
+})
+
 func toUIRunOptions(options *RunOptions) *ui.RunOptions {
 	if options == nil {
 		options = &RunOptions{}
 	}
+	r := options.Renderer
+	if r == nil {
+		warnDefaultRenderer()
+		r = ggfxrenderer.New(ggfxrenderer.Options{GraphicsLibrary: options.GraphicsLibrary, ColorSpace: options.ColorSpace})
+	}
 	o := ui.RunOptions{
-		GraphicsLibrary:          options.GraphicsLibrary,
+		Renderer:                 r,
 		InitUnfocused:            options.Browser.Unfocused,
 		ScreenTransparent:        options.Browser.Transparent,
 		SkipTaskbar:              options.Windows.SkipTaskbar,
 		SingleThread:             options.SingleThread,
 		DisableHiDPI:             options.Browser.DisableHiDPI,
-		ColorSpace:               options.ColorSpace,
 		ApplePressAndHoldEnabled: options.MacOS.PressAndHold,
 		X11ClassName:             options.X11.ClassName,
 		X11InstanceName:          options.X11.InstanceName,

@@ -21,10 +21,8 @@ import (
 	"io/fs"
 	"sync/atomic"
 
-	"github.com/ironpark/ggfx"
-	"github.com/ironpark/ggfx/host"
-
 	"github.com/ironpark/ggwd/internal/colormode"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // DragOffer pairs a MIME type with its payload bytes for an outbound Wayland
@@ -179,15 +177,12 @@ type StartEvent struct{}
 // WakeEvent is delivered once for every call to Wake. It is for no window.
 type WakeEvent struct{}
 
-// FrameEvent asks the app to draw Screen, which is in physical pixels. Scale converts
-// device-independent pixels to physical pixels.
+// FrameEvent carries the prepared surface and its size in physical pixels.
 type FrameEvent struct {
-	Window    AppWindow
-	Screen    *ggfx.Image
-	Scale     float64
-	Kept      bool
-	SetDamage func(rects []image.Rectangle)
-	SetLoops  func(loops []host.NativeLoop) bool
+	Window        AppWindow
+	Width, Height int
+	Scale         float64
+	Surface       renderer.Surface
 }
 
 // ResizeEvent reports that the client area size or the scale changed. Width and Height are in
@@ -427,19 +422,20 @@ func (u *UserInterface) RequestBackgroundFrame() {
 
 // runBackgroundFrame runs the BackgroundFrameEvent requested, if any. The loop's flush that
 // follows runs its commands.
-func (u *UserInterface) runBackgroundFrame() error {
+func (u *UserInterface) runBackgroundFrame() (err error) {
 	if !u.backgroundFrame.Swap(false) {
 		return nil
 	}
-	f, err := host.BeginFrame()
+	f, err := u.renderer.BeginFrame()
 	if err != nil {
 		return err
 	}
-	herr := u.app.HandleEvent(BackgroundFrameEvent{})
-	if err := f.End(); err != nil {
-		return err
-	}
-	return herr
+	defer func() {
+		if endErr := f.End(); endErr != nil {
+			err = endErr
+		}
+	}()
+	return u.app.HandleEvent(BackgroundFrameEvent{})
 }
 
 // pushEvent queues an event for the app. It can be called from any thread.
@@ -488,15 +484,13 @@ func (u *UserInterface) dispatchEvents() error {
 	}
 }
 
-// eventContext is the frame driver of an app window: it hands the screen image to the app in a
+// eventContext is the frame driver of an app window: it hands the prepared surface to the app in a
 // FrameEvent when a frame was requested.
 type eventContext struct {
 	app    App
 	window AppWindow
 
-	surface   *host.Surface
-	setDamage func([]image.Rectangle)      // surface.SetDamage, made when the surface is set
-	setLoops  func([]host.NativeLoop) bool // surface.SetLoops when supported, else nil
+	surface renderer.Surface
 
 	frameRequested atomic.Bool
 }
@@ -516,22 +510,11 @@ func (c *eventContext) wantsFrame() bool {
 	return c.frameRequested.Load()
 }
 
-func (c *eventContext) setSurface(surface *host.Surface) {
-	c.surface = surface
-	// Made once, not in every frame's event.
-	c.setDamage = nil
-	c.setLoops = nil
-	if surface != nil {
-		c.setDamage = surface.SetDamage
-		if surface.SupportsLoops() {
-			c.setLoops = surface.SetLoops
-		}
-	}
-}
+func (c *eventContext) setSurface(s renderer.Surface) { c.surface = s }
 
 // renderFrame runs one frame if one was requested, or regardless when force is set. It returns
 // whether the frame ran; the caller decides whether that frame is presented.
-func (c *eventContext) renderFrame(screenWidth, screenHeight int, deviceScaleFactor float64, force bool) (ran bool, err error) {
+func (c *eventContext) renderFrame(r renderer.Renderer, screenWidth, screenHeight int, deviceScaleFactor float64, force bool) (ran bool, err error) {
 	if screenWidth <= 0 || screenHeight <= 0 {
 		return false, nil
 	}
@@ -540,7 +523,7 @@ func (c *eventContext) renderFrame(screenWidth, screenHeight int, deviceScaleFac
 	}
 	c.frameRequested.Store(false)
 
-	f, err := host.BeginFrame()
+	f, err := r.BeginFrame()
 	if err != nil {
 		return false, err
 	}
@@ -551,17 +534,11 @@ func (c *eventContext) renderFrame(screenWidth, screenHeight int, deviceScaleFac
 		}
 	}()
 
-	screen, ok := f.Screen(c.surface, screenWidth, screenHeight)
-	if !ok {
+	if !f.Prepare(c.surface, screenWidth, screenHeight) {
 		return false, nil
 	}
 	if err := c.app.HandleEvent(FrameEvent{
-		Window:    c.window,
-		Screen:    screen,
-		Scale:     deviceScaleFactor,
-		Kept:      c.surface.Kept(),
-		SetDamage: c.setDamage,
-		SetLoops:  c.setLoops,
+		Window: c.window, Width: screenWidth, Height: screenHeight, Scale: deviceScaleFactor, Surface: c.surface,
 	}); err != nil {
 		return false, err
 	}
@@ -573,13 +550,13 @@ func (c *eventContext) forceUpdateFrame(screenWidth, screenHeight int, deviceSca
 	if err := ui.dispatchEvents(); err != nil {
 		return err
 	}
-	needsSwapBuffers, err := c.renderFrame(screenWidth, screenHeight, deviceScaleFactor, true)
+	needsSwapBuffers, err := c.renderFrame(ui.renderer, screenWidth, screenHeight, deviceScaleFactor, true)
 	if err != nil {
 		return err
 	}
 	// The forced frame is presented between the loop's own, and is paced by them.
-	if err := ui.pacer.flushCommandsAndWait(needsSwapBuffers, 0); err != nil {
+	if err := ui.pacer.flushCommandsAndWait(ui.renderer, needsSwapBuffers, 0); err != nil {
 		return err
 	}
-	return host.FinishForcedFrame()
+	return ui.renderer.FinishForcedFrame()
 }

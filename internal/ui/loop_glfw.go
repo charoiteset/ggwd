@@ -25,11 +25,11 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/glfw"
 	"github.com/ironpark/ggwd/internal/hook"
 	"github.com/ironpark/ggwd/internal/thread"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // errWindowClosed is returned by updateWindow when the window asked to close.
@@ -55,13 +55,6 @@ func (u *UserInterface) runMultiThread(options *RunOptions, initMain func() erro
 	// Run the loop's goroutine. The renderer's own thread starts at the renderer's initialization.
 	wg.Go(func() (err error) {
 		defer cancel()
-		// The loop terminates the renderer as it ends; this stops it when the initialization fails.
-		defer func() {
-			if termErr := host.Terminate(); termErr != nil {
-				err = errors.Join(err, termErr)
-			}
-		}()
-
 		var initErr error
 		if callErr := u.mainThread.Call(func() {
 			initErr = initMain()
@@ -69,7 +62,7 @@ func (u *UserInterface) runMultiThread(options *RunOptions, initMain func() erro
 			return callErr
 		}
 		if initErr != nil {
-			return initErr
+			return errors.Join(initErr, u.renderer.Stop())
 		}
 
 		return u.loopFrames(start)
@@ -86,15 +79,8 @@ func (u *UserInterface) runSingleThread(options *RunOptions, initMain func() err
 	u.mainThread = thread.NewNoopThread()
 	u.renderOnMainThread = true
 
-	// The loop terminates the renderer as it ends; this stops it when the initialization fails.
-	defer func() {
-		if termErr := host.Terminate(); termErr != nil {
-			err = errors.Join(err, termErr)
-		}
-	}()
-
 	if err := initMain(); err != nil {
-		return err
+		return errors.Join(err, u.renderer.Stop())
 	}
 
 	if err := u.loopFrames(start); err != nil {
@@ -123,28 +109,26 @@ func (u *UserInterface) initGraphicsOnMainThread(options *RunOptions) error {
 
 	setApplePressAndHoldEnabled(options.ApplePressAndHoldEnabled)
 
-	if err := host.Init(&host.Options{
-		GraphicsLibrary: options.GraphicsLibrary,
-		ColorSpace:      options.ColorSpace,
-		SingleThread:    u.renderOnMainThread,
-		MainThread:      func(f func()) { _ = u.mainThread.Call(f) },
-	}); err != nil {
+	needs, err := u.renderer.Start(renderer.Env{SingleThread: u.renderOnMainThread, MainThread: u.runOnMainThread})
+	if err != nil {
 		return err
 	}
+	u.needs = needs
 
-	if host.CurrentDriver().Library == host.GraphicsLibraryOpenGL {
+	if needs.GL != renderer.GLNone {
 		if err := u.createGLContextWindow(); err != nil {
-			if canFallbackWaylandToX11Func() {
-				if fbErr := u.reinitGLFWForX11Fallback(); fbErr != nil {
-					return errors.Join(err, fbErr)
-				}
-				if retryErr := u.createGLContextWindow(); retryErr != nil {
-					return errors.Join(err, retryErr)
-				}
-				return nil
+			if !canFallbackWaylandToX11Func() {
+				return err
 			}
-			return err
+			if fbErr := u.reinitGLFWForX11Fallback(); fbErr != nil {
+				return errors.Join(err, fbErr)
+			}
+			if retryErr := u.createGLContextWindow(); retryErr != nil {
+				return errors.Join(err, retryErr)
+			}
+
 		}
+		return u.renderer.UseGLContext(u.glContextWindow)
 	}
 	return nil
 }
@@ -170,7 +154,6 @@ func (u *UserInterface) createGLContextWindow() error {
 		return err
 	}
 	u.glContextWindow = w
-	host.SetGLContext(w)
 	return nil
 }
 
@@ -218,8 +201,7 @@ func (u *glfwBackend) createWindowOnMainThread() error {
 
 	// The OpenGL driver needs a window with a GL context, unlike the other drivers.
 	// Set the context-related hints before creating a window.
-	lib := host.CurrentDriver().Library
-	if lib == host.GraphicsLibraryOpenGL {
+	if u.ui.needs.GL != renderer.GLNone {
 		if err := u.ui.setOpenGLWindowHints(); err != nil {
 			return err
 		}
@@ -228,7 +210,7 @@ func (u *glfwBackend) createWindowOnMainThread() error {
 	// A window created without a redirection surface shows nothing unless its content is presented
 	// through DirectComposition, and only the graphics driver can tell whether that works (#3489).
 	noRedirectionBitmap := glfw.False
-	if host.CurrentDriver().DirectComposition {
+	if u.ui.needs.NoRedirectionBitmap {
 		noRedirectionBitmap = glfw.True
 	}
 	if err := glfw.WindowHint(glfw.Win32NoRedirectionBitmap, noRedirectionBitmap); err != nil {
@@ -323,16 +305,14 @@ func (u *glfwBackend) createWindowOnMainThread() error {
 		_ = u.skipTaskbar()
 	}
 
-	// The OpenGL driver presents through the GLFW window; the others need the native view.
-	var target host.SurfaceTarget = host.GLWindow{Context: u.window}
-	if lib != host.GraphicsLibraryOpenGL {
-		t, err := u.surfaceTarget()
-		if err != nil {
-			return err
-		}
-		target = t
+	target, err := u.surfaceTarget()
+	if err != nil {
+		return err
 	}
-	surface, err := host.NewSurface(target, u.settings.isInitWindowTransparent())
+	if u.ui.needs.GL != renderer.GLNone {
+		target.GL = u.window
+	}
+	surface, err := u.ui.renderer.NewSurface(target, u.settings.isInitWindowTransparent())
 	if err != nil {
 		return err
 	}
@@ -373,7 +353,7 @@ func (u *glfwBackend) disposeSurfaceSync() error {
 	if u.surface == nil {
 		return nil
 	}
-	err := u.surface.DisposeSync()
+	err := u.surface.ReleaseSync()
 	u.surface = nil
 	u.context.setSurface(nil)
 	return err
@@ -408,7 +388,7 @@ func (u *UserInterface) loopFrames(start func() error) (err error) {
 	go u.watchSystemColorMode(colorCtx)
 	defer func() {
 		u.setRunning(false)
-		if termErr := host.Terminate(); termErr != nil {
+		if termErr := u.renderer.Stop(); termErr != nil {
 			err = errors.Join(err, termErr)
 		}
 		_ = u.mainThread.Call(func() {
@@ -682,7 +662,7 @@ func (u *UserInterface) updateFrame() error {
 
 			if isWaylandPlatform() {
 				if w.surface != nil {
-					w.surface.SetWindowState(host.WindowState{Hidden: !present})
+					w.surface.SetState(renderer.WindowState{Hidden: !present})
 				}
 			} else if e := w.updateSurfaceWindowState(); e != nil {
 				err = e
@@ -788,7 +768,7 @@ func (u *UserInterface) updateFrame() error {
 		if !f.render || !f.window.context.wantsFrame() || f.window.sizeChanged.Load() {
 			continue
 		}
-		ran, err := f.window.context.renderFrame(f.screenWidth, f.screenHeight, f.deviceScaleFactor, false)
+		ran, err := f.window.context.renderFrame(u.renderer, f.screenWidth, f.screenHeight, f.deviceScaleFactor, false)
 		if err != nil {
 			return err
 		}
@@ -799,7 +779,7 @@ func (u *UserInterface) updateFrame() error {
 		}
 	}
 	if isWaylandPlatform() && needsSwapBuffers {
-		// Arm wl_surface.frame on the main thread strictly before host.Flush(true)
+		// Arm wl_surface.frame on the main thread strictly before Submit(true)
 		// submits eglSwapBuffers (EGL) or vkQueuePresentKHR (Vulkan), unifying
 		// Wayland frame pacing across both renderers without cross-thread proxies.
 		if callErr := u.mainThread.Call(func() {
@@ -812,7 +792,7 @@ func (u *UserInterface) updateFrame() error {
 			return callErr
 		}
 	}
-	if err := u.pacer.flushCommandsAndWait(needsSwapBuffers, refreshRate); err != nil {
+	if err := u.pacer.flushCommandsAndWait(u.renderer, needsSwapBuffers, refreshRate); err != nil {
 		return err
 	}
 
@@ -822,7 +802,9 @@ func (u *UserInterface) updateFrame() error {
 			u.activeBeforeIdle = true
 		} else if u.activeBeforeIdle {
 			u.activeBeforeIdle = false
-			_ = host.Trim()
+			if err := u.renderer.Idle(); err != nil {
+				return err
+			}
 		}
 	}
 

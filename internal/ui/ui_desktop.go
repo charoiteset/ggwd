@@ -59,7 +59,7 @@ type userInterfaceImpl struct {
 	unfocusedNextWake time.Time
 
 	// activeBeforeIdle reports whether at least one window was drawable since the last idle
-	// host.Trim call, so Trim runs once on transitioning into the all-hidden/minimized state.
+	// renderer.Idle call, so Idle runs once on transitioning into the all-hidden/minimized state.
 	// activeBeforeIdle must be accessed from the loop goroutine.
 	activeBeforeIdle bool
 

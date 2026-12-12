@@ -25,9 +25,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/glfw"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 func init() {
@@ -113,7 +113,7 @@ func (u *UserInterface) setOpenGLWindowHints() error {
 		if err := glfw.WindowHint(glfw.ContextCreationAPI, glfw.EGLContextAPI); err != nil {
 			return err
 		}
-		if host.CurrentDriver().OpenGLES {
+		if u.needs.GL == renderer.GLES {
 			if err := glfw.WindowHint(glfw.ClientAPI, glfw.OpenGLESAPI); err != nil {
 				return err
 			}
@@ -137,7 +137,7 @@ func (u *UserInterface) setOpenGLWindowHints() error {
 		return nil
 	}
 
-	if host.CurrentDriver().OpenGLES {
+	if u.needs.GL == renderer.GLES {
 		if err := glfw.WindowHint(glfw.ClientAPI, glfw.OpenGLESAPI); err != nil {
 			return err
 		}
@@ -300,41 +300,41 @@ func (u *glfwBackend) nativeWindow() (uintptr, error) {
 	return u.window.GetX11Window()
 }
 
-// surfaceTarget returns what a surface other than OpenGL's presents to:
+// surfaceTarget returns the native handles of the window:
 // the Wayland display/surface or X11 display/window for Vulkan.
-func (u *glfwBackend) surfaceTarget() (host.SurfaceTarget, error) {
+func (u *glfwBackend) surfaceTarget() (renderer.Target, error) {
 	if isWayland() {
 		dpy, err := glfw.GetWaylandDisplay()
 		if err != nil {
-			return nil, err
+			return renderer.Target{}, err
 		}
 		if dpy == 0 {
-			return nil, errors.New("ui: Wayland display is not available")
+			return renderer.Target{}, errors.New("ui: Wayland display is not available")
 		}
 		surf, err := u.window.GetWaylandSurface()
 		if err != nil {
-			return nil, err
+			return renderer.Target{}, err
 		}
 		if surf == 0 {
-			return nil, errors.New("ui: Wayland surface is not available")
+			return renderer.Target{}, errors.New("ui: Wayland surface is not available")
 		}
-		return host.WaylandSurface{Display: dpy, Surface: surf}, nil
+		return renderer.Target{Platform: renderer.PlatformWayland, Display: dpy, Surface: surf}, nil
 	}
 	dpy, err := glfw.GetX11Display()
 	if err != nil {
-		return nil, err
+		return renderer.Target{}, err
 	}
 	if dpy == 0 {
-		return nil, errors.New("ui: X11 display is not available")
+		return renderer.Target{}, errors.New("ui: X11 display is not available")
 	}
 	win, err := u.window.GetX11Window()
 	if err != nil {
-		return nil, err
+		return renderer.Target{}, err
 	}
 	if win == 0 {
-		return nil, errors.New("ui: X11 window is not available")
+		return renderer.Target{}, errors.New("ui: X11 window is not available")
 	}
-	return host.X11Window{Display: dpy, Window: win}, nil
+	return renderer.Target{Platform: renderer.PlatformX11, Display: dpy, Window: win}, nil
 }
 
 // updateSurfaceWindowState tells the surface whether the window is hidden, unmapped,
@@ -344,7 +344,7 @@ func (u *glfwBackend) updateSurfaceWindowState() error {
 		return nil
 	}
 	hidden := !u.window.IsMapped() || u.window.IsSuspended() || !u.window.CanPresent()
-	u.surface.SetWindowState(host.WindowState{Hidden: hidden})
+	u.surface.SetState(renderer.WindowState{Hidden: hidden})
 	return nil
 }
 

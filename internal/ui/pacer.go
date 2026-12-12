@@ -17,7 +17,7 @@ package ui
 import (
 	"time"
 
-	"github.com/ironpark/ggfx/host"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // framePacer paces the loop when presenting does not wait for the display.
@@ -36,8 +36,8 @@ type framePacer struct {
 // flushCommandsAndWait flushes the commands, presenting them when needsSwapBuffers is set, and
 // sleeps as long as the display did not make the loop wait. refreshRate is the display's rate in
 // Hz, or 0 when it is unknown.
-func (c *framePacer) flushCommandsAndWait(needsSwapBuffers bool, refreshRate int) error {
-	result, err := host.Flush(needsSwapBuffers)
+func (c *framePacer) flushCommandsAndWait(r renderer.Renderer, needsSwapBuffers bool, refreshRate int) error {
+	result, err := r.Submit(needsSwapBuffers)
 	if err != nil {
 		return err
 	}

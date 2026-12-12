@@ -21,10 +21,10 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/internal/cocoa"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/glfw"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 var class_GGWDWindowDelegate objc.Class
@@ -349,13 +349,13 @@ func (u *glfwBackend) nativeWindow() (uintptr, error) {
 	return u.window.GetCocoaWindow()
 }
 
-// surfaceTarget returns what a surface other than OpenGL's presents to: the window's content view.
-func (u *glfwBackend) surfaceTarget() (host.SurfaceTarget, error) {
+// surfaceTarget returns the native handles of the window: the window's content view.
+func (u *glfwBackend) surfaceTarget() (renderer.Target, error) {
 	w, err := u.nativeWindow()
 	if err != nil {
-		return nil, err
+		return renderer.Target{}, err
 	}
-	return host.NSView(cocoa.NSWindow{ID: objc.ID(w)}.ContentView().ID), nil
+	return renderer.Target{Platform: renderer.PlatformCocoa, NSWindow: w, NSView: uintptr(cocoa.NSWindow{ID: objc.ID(w)}.ContentView().ID)}, nil
 }
 
 // updateSurfaceWindowState tells the surface whether the user is resizing the window and whether
@@ -372,7 +372,7 @@ func (u *glfwBackend) updateSurfaceWindowState() error {
 		return err
 	}
 	window := cocoa.NSWindow{ID: objc.ID(w)}
-	u.surface.SetWindowState(host.WindowState{
+	u.surface.SetState(renderer.WindowState{
 		LiveResizing: window.ContentView().InLiveResize(),
 		Fullscreen:   window.StyleMask()&cocoa.NSWindowStyleMaskFullScreen != 0,
 		Hidden:       !window.IsVisible() || window.IsMiniaturized(),
