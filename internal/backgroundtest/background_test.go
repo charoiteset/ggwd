@@ -23,14 +23,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image/color"
 	"os"
 	"os/exec"
 	"runtime"
 	"testing"
 	"time"
 
-	"github.com/ironpark/ggfx"
 	"github.com/ironpark/ggwd"
 	"github.com/ironpark/ggwd/renderer"
 	"github.com/ironpark/ggwd/renderer/renderertest"
@@ -57,10 +55,10 @@ func TestMain(m *testing.M) {
 
 // run opens a window, hides it, then minimizes it once shown again, and in each state asks for
 // a window frame and for background frames: the window frame must wait, and the background frames
-// must come, drawing to an image and reading it back.
+// must arrive inside renderer frames without preparing a surface.
 func run() error {
 	var w *ggwd.Window
-	var img *ggfx.Image
+	r := new(renderertest.Fake)
 	phase := 0 // 0 shown, 1 hidden, 2 shown again, 3 minimized
 	backgrounds := 0
 	framesWhileAway := map[int]int{} // by phase
@@ -82,16 +80,14 @@ func run() error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("phase %d: %d background frames in 10s", phase, backgrounds)
 		}
-		switch ev := ev.(type) {
+		switch ev.(type) {
 		case ggwd.StartEvent:
 			var err error
 			w, err = ggwd.NewWindow(&ggwd.WindowOptions{Title: "ggwd background frames", Width: 160, Height: 120})
 			if err != nil {
 				return err
 			}
-			img = ggfx.NewImage(4, 4)
 		case ggwd.FrameEvent:
-			ev.Screen.Fill(color.Black)
 			if phase == 1 || phase == 3 {
 				framesWhileAway[phase]++
 			}
@@ -100,10 +96,7 @@ func run() error {
 				next()
 			}
 		case ggwd.BackgroundFrameEvent:
-			img.Fill(color.RGBA{byte(backgrounds), 0x80, 0, 0xff})
-			if got := img.At(1, 1).(color.RGBA); got.R != byte(backgrounds) {
-				return fmt.Errorf("a background frame read %v back", got)
-			}
+			r.Record("background")
 			backgrounds++
 			if backgrounds < 10 {
 				ggwd.RequestBackgroundFrame()
@@ -124,9 +117,15 @@ func run() error {
 			}
 		}
 		return nil
-	}), nil)
+	}), &ggwd.RunOptions{Renderer: r})
 	if err != nil {
 		return err
+	}
+	calls := r.Calls()
+	for i, c := range calls {
+		if c.Method == "background" && (i == 0 || i+1 == len(calls) || calls[i-1].Method != "BeginFrame" || calls[i+1].Method != "End") {
+			return fmt.Errorf("background event outside a surface-free frame at call %d", i)
+		}
 	}
 	for phase, n := range framesWhileAway {
 		// One frame may already be on its way when the window goes.
@@ -169,7 +168,7 @@ func runFake() error {
 		case ggwd.BackgroundFrameEvent:
 			r.Record("background")
 		case ggwd.FrameEvent:
-			if e.Width <= 0 || e.Height <= 0 || e.Surface == nil || e.Screen != nil || e.Kept || e.SetDamage != nil || e.SetLoops != nil {
+			if e.Width <= 0 || e.Height <= 0 || e.Surface == nil {
 				return fmt.Errorf("unexpected frame %+v", e)
 			}
 			r.Record("draw")

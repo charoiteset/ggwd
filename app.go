@@ -17,7 +17,6 @@ package ggwd
 import (
 	"errors"
 
-	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/ui"
 )
 
@@ -40,8 +39,12 @@ func (f HandlerFunc) HandleEvent(ev Event) error {
 // error, or when no window is open after the events are handled, like the ClosedEvent of the
 // last window.
 //
+// Run returns [ErrNoRenderer] if options or options.Renderer is nil.
 // Run must be called on the main thread, and only once in a process.
 func Run(h Handler, options *RunOptions) error {
+	if options == nil || options.Renderer == nil {
+		return ErrNoRenderer
+	}
 	op := toUIRunOptions(options)
 
 	if err := ui.Get().RunApp(&appForUI{handler: h}, op); err != nil {
@@ -86,10 +89,8 @@ func eventFromUI(ev ui.Event) Event {
 	case ui.ReopenEvent:
 		return ReopenEvent{}
 	case ui.FrameEvent:
-		view, _ := ggfxrenderer.Frame(ev.Surface)
 		return FrameEvent{
 			Window: windowFromUI(ev.Window), Width: ev.Width, Height: ev.Height, Scale: ev.Scale, Surface: ev.Surface,
-			Screen: view.Screen, Kept: view.Kept, SetDamage: view.SetDamage, SetLoops: view.SetLoops,
 		}
 	case ui.ResizeEvent:
 		return ResizeEvent{Window: windowFromUI(ev.Window), Width: ev.Width, Height: ev.Height, Scale: ev.Scale}

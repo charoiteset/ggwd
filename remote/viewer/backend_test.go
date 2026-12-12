@@ -33,8 +33,6 @@ import (
 	"testing"
 	"time"
 
-	ggfxremote "github.com/ironpark/ggfx/remote"
-
 	"github.com/ironpark/ggwd"
 	"github.com/ironpark/ggwd/remote"
 	"github.com/ironpark/ggwd/remote/viewer"
@@ -74,8 +72,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// runApp is the child's app: a window that counts the keys pressed in its title, fills its
-// screen, and refuses to close the first time it is asked.
+// runApp is the child's app: a window that counts the keys pressed in its title
+// and refuses to close the first time it is asked.
 func runApp() error {
 	var w *ggwd.Window
 	keys, refused := 0, false
@@ -227,8 +225,6 @@ func runApp() error {
 				names = append(names, e.Name())
 			}
 			w.SetTitle("drop " + strings.Join(names, ","))
-		case ggwd.FrameEvent:
-			ev.Screen.Fill(color.RGBA{uint8(keys * 40), 0x80, 0, 0xff})
 		case ggwd.CloseEvent:
 			if !refused {
 				refused = true
@@ -236,7 +232,7 @@ func runApp() error {
 			}
 		}
 		return nil
-	}), nil)
+	}), &ggwd.RunOptions{Renderer: new(fakeRenderer)})
 }
 
 // fakeViewer is the viewer's end: it reads the app's messages into a channel.
@@ -300,14 +296,7 @@ func welcomeMode(t *testing.T, version uint16, mode string) *fakeViewer {
 		v.conn.SetVersion(version)
 	}
 	t.Cleanup(func() { v.conn.Close() })
-	info := []byte(fakeDriver)
-	if mode != "fake" {
-		info, err = ggfxremote.Info{A8: true, MaxImageSize: 4096}.MarshalBinary()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	v.send(&remote.Welcome{Version: version, Driver: info})
+	v.send(&remote.Welcome{Version: version, Driver: []byte(fakeDriver)})
 	go func() {
 		for {
 			m, err := v.conn.Receive()
@@ -366,10 +355,8 @@ func expect[M remote.Message](v *fakeViewer) M {
 func (v *fakeViewer) batch() *remote.Batch {
 	v.t.Helper()
 	b := expect[*remote.Batch](v)
-	w, h, err := ggfxremote.ScreenSize(v.shm[b.Offset : b.Offset+b.Length])
-	if err != nil {
-		v.t.Fatal(err)
-	}
+	size := v.screens(b)[1]
+	w, h := size.X, size.Y
 	if w != 240 || h != 160 {
 		v.t.Errorf("the batch draws to a screen of %dx%d, want 240x160", w, h)
 	}
@@ -443,8 +430,8 @@ func TestApp(t *testing.T) {
 	// A resize makes a frame at the new size.
 	v.send(&remote.Config{WindowID: 1, Width: 130, Height: 90, PixelWidth: 260, PixelHeight: 180, Scale: 2, Focused: true, Visible: true, MonitorID: "mon-1", MonitorWidth: 1000, MonitorHeight: 800, RefreshRate: 60})
 	b4 := expect[*remote.Batch](v)
-	if w, h, _ := ggfxremote.ScreenSize(v.shm[b4.Offset : b4.Offset+b4.Length]); w != 260 || h != 180 {
-		t.Errorf("after the resize, a screen of %dx%d", w, h)
+	if size := v.screens(b4)[1]; size != image.Pt(260, 180) {
+		t.Errorf("after resize, screen size %v", size)
 	}
 	v.send(&remote.Ack{Seq: b4.Seq})
 

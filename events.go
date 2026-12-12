@@ -15,10 +15,8 @@
 package ggwd
 
 import (
-	"image"
 	"io/fs"
 
-	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/ui"
 	"github.com/ironpark/ggwd/renderer"
 )
@@ -68,29 +66,11 @@ type ReopenEvent struct{}
 // FrameEvent asks the handler to draw a window. Width and Height are physical
 // pixels. Scale converts device-independent pixels to physical pixels.
 // Surface is prepared for this event only and is nil with renderer.None.
-// Only the built-in renderer fills the deprecated fields.
 type FrameEvent struct {
 	Window        *Window
 	Width, Height int
 	Scale         float64
 	Surface       renderer.Surface
-
-	// Screen is valid during the event only.
-	//
-	// Deprecated: use the renderer's own accessor.
-	Screen *ggfxrenderer.Image
-	// Kept reports whether Screen retains the previous frame.
-	//
-	// Deprecated: use the renderer's own accessor.
-	Kept bool
-	// SetDamage marks changed regions in physical pixels. By default the whole frame is presented.
-	//
-	// Deprecated: use the renderer's own accessor.
-	SetDamage func(rects []image.Rectangle)
-	// SetLoops updates compositor-driven sublayers with this presentation, or is nil if unsupported.
-	//
-	// Deprecated: use the renderer's own accessor.
-	SetLoops func(loops []ggfxrenderer.NativeLoop) bool
 }
 
 // ResizeEvent reports that the client area size or the scale changed. A window gets one right

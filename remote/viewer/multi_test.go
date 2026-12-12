@@ -18,12 +18,9 @@ package viewer_test
 
 import (
 	"fmt"
-	"image/color"
 	"strings"
 	"testing"
 	"time"
-
-	ggfxremote "github.com/ironpark/ggfx/remote"
 
 	"github.com/ironpark/ggwd"
 	"github.com/ironpark/ggwd/remote"
@@ -68,15 +65,10 @@ func runMultiApp() error {
 			w2, err = ggwd.NewWindow(&ggwd.WindowOptions{Title: "win2", Width: 200, Height: 100, Identity: "tools", Monitor: mons[1]})
 			return err
 		case ggwd.FrameEvent:
-			if ev.Window == w1 {
-				ev.Screen.Fill(color.RGBA{0x11, 0x22, 0x33, 0xff})
-				if closeW2InFrame && w2 != nil {
-					closeW2InFrame = false
-					// Closing another window from inside FrameEvent must not panic on f.Screen(w2).
-					w2.Close()
-				}
-			} else {
-				ev.Screen.Fill(color.RGBA{0x44, 0x55, 0x66, 0xff})
+			if ev.Window == w1 && closeW2InFrame && w2 != nil {
+				closeW2InFrame = false
+				// Closing a window mid-frame must skip its pending Prepare.
+				w2.Close()
 			}
 		case ggwd.KeyEvent:
 			if !ev.Pressed {
@@ -128,7 +120,7 @@ func runMultiApp() error {
 			w1.SetTitle(fmt.Sprintf("color-ev=%d mode=%d", colorEvents, ev.Mode))
 		}
 		return nil
-	}), nil)
+	}), &ggwd.RunOptions{Renderer: new(fakeRenderer)})
 }
 
 func TestPreRunAppendMonitorsDoesNotInitGLFW(t *testing.T) {
@@ -168,12 +160,8 @@ func TestMultiWindowAndMultiMonitor(t *testing.T) {
 		if !ok {
 			t.Fatalf("unexpected %T while waiting for initial multi-window frames", m)
 		}
-		screens, err := ggfxremote.ScreenSizes(v.shm[b.Offset : b.Offset+b.Length])
-		if err != nil {
-			t.Fatalf("ScreenSizes: %v", err)
-		}
-		for _, sd := range screens {
-			seenSurf[sd.SurfaceID] = true
+		for id := range v.screens(b) {
+			seenSurf[id] = true
 		}
 		v.send(&remote.Ack{Seq: b.Seq})
 	}
@@ -228,7 +216,7 @@ func TestMultiWindowAndMultiMonitor(t *testing.T) {
 		return ok && s.WindowID == 1 && s.Title == fmt.Sprintf("color-ev=1 mode=%d", ggwd.ColorModeDark)
 	})
 
-	// Close w2 from inside w1's FrameEvent: must NOT panic, must flush opDisposeSurface batch BEFORE CloseWindow{2}.
+	// Close w2 from inside w1's FrameEvent: must NOT panic, must flush surface release batch BEFORE CloseWindow{2}.
 	sendKey(1, ggwd.KeyB)
 	var sawFlushBeforeClose bool
 	v.await("CloseWindow{2}", func(m remote.Message) bool {
@@ -243,7 +231,7 @@ func TestMultiWindowAndMultiMonitor(t *testing.T) {
 		return ok && cw.WindowID == 2
 	})
 	if !sawFlushBeforeClose {
-		t.Errorf("expected non-presenting flush batch (opDisposeSurface) before CloseWindow{2}")
+		t.Errorf("expected non-presenting flush batch (surface release) before CloseWindow{2}")
 	}
 
 	// Replace pattern (w1.Close(); NewWindow(w3); NewWindow(w4)) in one handler: opens w3 and w4
@@ -325,7 +313,6 @@ func runMultiEdgeApp() error {
 				w1.SetTitle(fmt.Sprintf("focus-ev=%d focused=%t", focusEvents, ev.Focused))
 			}
 		case ggwd.FrameEvent:
-			ev.Screen.Fill(color.RGBA{0x11, 0x33, 0x55, 0xff})
 			if closeInFrame && ev.Window == w1 {
 				closeInFrame = false
 				replaceInClosed = true
@@ -374,7 +361,7 @@ func runMultiEdgeApp() error {
 			}
 		}
 		return nil
-	}), nil)
+	}), &ggwd.RunOptions{Renderer: new(fakeRenderer)})
 }
 
 func TestMultiWindowEdgeCases(t *testing.T) {

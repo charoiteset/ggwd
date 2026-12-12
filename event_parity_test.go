@@ -131,10 +131,6 @@ func TestEventTypesMatch(t *testing.T) {
 			}
 		}
 		for _, f := range pub {
-			// The public adapter derives deprecated fields from the prepared surface.
-			if name == "FrameEvent" && slices.Contains([]string{"Screen", "Kept", "SetDamage", "SetLoops"}, f) {
-				continue
-			}
 			renamed := false
 			for _, r := range renamedFields[name] {
 				renamed = renamed || r == f

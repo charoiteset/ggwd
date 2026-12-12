@@ -27,7 +27,7 @@ import (
 )
 
 // TestDroppedFilesAbsPather ensures that the file system a desktop DropEvent carries provides
-// directory entries and files implementing [ggfx.AbsPather].
+// directory entries and files implementing [ggwd.AbsPather].
 func TestDroppedFilesAbsPather(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "foo.txt")
@@ -49,7 +49,7 @@ func TestDroppedFilesAbsPather(t *testing.T) {
 	}
 	e, ok := ents[0].(ggwd.AbsPather)
 	if !ok {
-		t.Fatalf("%T must implement ggfx.AbsPather", ents[0])
+		t.Fatalf("%T must implement ggwd.AbsPather", ents[0])
 	}
 	if got, want := e.AbsPath(), path; got != want {
 		t.Errorf("AbsPath(): got: %s, want: %s", got, want)
@@ -64,7 +64,7 @@ func TestDroppedFilesAbsPather(t *testing.T) {
 	}()
 	a, ok := f.(ggwd.AbsPather)
 	if !ok {
-		t.Fatalf("%T must implement ggfx.AbsPather", f)
+		t.Fatalf("%T must implement ggwd.AbsPather", f)
 	}
 	if got, want := a.AbsPath(), path; got != want {
 		t.Errorf("AbsPath(): got: %s, want: %s", got, want)

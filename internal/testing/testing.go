@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/ironpark/ggwd"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // window is the window MainWithRunLoop opens, so that a test can ask for its
@@ -30,9 +31,7 @@ func Window() *ggwd.Window {
 	return window
 }
 
-// MainWithRunLoop runs m inside a ggwd event loop, which is what makes
-// (*Image).At and the rest of the graphics API available to a test. The tests
-// run in the window's first frame, between the atlas's begin and end of frame.
+// MainWithRunLoop runs m in the first frame of a window without rendering.
 func MainWithRunLoop(m *testing.M) {
 	code := 1
 	err := ggwd.Run(ggwd.HandlerFunc(func(ev ggwd.Event) error {
@@ -52,7 +51,7 @@ func MainWithRunLoop(m *testing.M) {
 			return ggwd.Termination
 		}
 		return nil
-	}), nil)
+	}), &ggwd.RunOptions{Renderer: renderer.None})
 	if err != nil {
 		panic(err)
 	}

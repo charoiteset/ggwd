@@ -18,7 +18,9 @@ package viewer_test
 
 import (
 	"fmt"
+	"image"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ironpark/ggwd"
@@ -55,6 +57,24 @@ func (r *fakeRenderer) Submit(present bool) (renderer.SubmitResult, error) {
 	}
 	r.sent = len(calls)
 	return result, r.Env.Remote.Transport.Send(batch, present)
+}
+
+// screens decodes the synthetic Prepare calls in a submitted batch.
+func (v *fakeViewer) screens(b *remote.Batch) map[uint32]image.Point {
+	v.t.Helper()
+	sizes := make(map[uint32]image.Point)
+	for field := range strings.FieldsSeq(string(v.shm[b.Offset : b.Offset+b.Length])) {
+		if !strings.HasPrefix(field, "Prepare(") {
+			continue
+		}
+		var id uint32
+		var size image.Point
+		if _, err := fmt.Sscanf(field, "Prepare(%d/%dx%d)", &id, &size.X, &size.Y); err != nil {
+			v.t.Fatalf("invalid fake batch field %q: %v", field, err)
+		}
+		sizes[id] = size
+	}
+	return sizes
 }
 
 func runFakeApp() error {

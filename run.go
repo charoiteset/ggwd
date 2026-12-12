@@ -15,15 +15,13 @@
 package ggwd
 
 import (
-	"log/slog"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/ui"
 	"github.com/ironpark/ggwd/renderer"
 )
@@ -31,29 +29,14 @@ import (
 // Termination is a special error which indicates termination without error.
 var Termination = ui.RegularTermination
 
-// RunOptions are the options of [Run]. The zero value is the default of every option.
+// ErrNoRenderer is returned by Run when no renderer is specified.
+var ErrNoRenderer = errors.New("ggwd: RunOptions.Renderer is required, use ggui/wdfx for ggfx or renderer.None for windows without rendering")
+
+// RunOptions configures [Run]. Renderer is required.
 type RunOptions struct {
-	// Renderer draws and presents windows. Use renderer.None for windows without rendering.
-	// In v0.7 nil selects the deprecated built-in ggfx renderer and logs a warning.
-	// In v0.8 an explicit renderer will be required.
+	// Renderer draws and presents windows. Use [renderer.None] for windows
+	// without rendering. Remote apps require a renderer that supports remote targets.
 	Renderer renderer.Renderer
-
-	// GraphicsLibrary is the graphics library ggfx draws with.
-	//
-	// The default (zero) value is host.GraphicsLibraryAuto, which lets ggfx choose the graphics library.
-	//
-	// Deprecated: configure the renderer directly. Only the built-in renderer uses this option.
-	GraphicsLibrary ggfxrenderer.GraphicsLibrary
-
-	// ColorSpace indicates the color space of the screen.
-	//
-	// ColorSpace is available only with some graphics libraries (macOS Metal and WebGL so far).
-	// Otherwise, ColorSpace is ignored.
-	//
-	// The default (zero) value is host.ColorSpaceDefault, which resolves to host.ColorSpaceSRGB on all platforms.
-	//
-	// Deprecated: configure the renderer directly. Only the built-in renderer uses this option.
-	ColorSpace ggfxrenderer.ColorSpace
 
 	// SingleThread indicates whether the single thread mode is used explicitly or not.
 	// The single thread mode disables ggwd's thread safety to unlock maximum performance.
@@ -143,21 +126,9 @@ type BrowserOptions struct {
 	DisableHiDPI bool
 }
 
-var warnDefaultRenderer = sync.OnceFunc(func() {
-	slog.Warn("ggwd v0.8 will require RunOptions.Renderer: use ggui/wdfx.Run or renderer.None")
-})
-
 func toUIRunOptions(options *RunOptions) *ui.RunOptions {
-	if options == nil {
-		options = &RunOptions{}
-	}
-	r := options.Renderer
-	if r == nil {
-		warnDefaultRenderer()
-		r = ggfxrenderer.New(ggfxrenderer.Options{GraphicsLibrary: options.GraphicsLibrary, ColorSpace: options.ColorSpace})
-	}
 	o := ui.RunOptions{
-		Renderer:                 r,
+		Renderer:                 options.Renderer,
 		InitUnfocused:            options.Browser.Unfocused,
 		ScreenTransparent:        options.Browser.Transparent,
 		SkipTaskbar:              options.Windows.SkipTaskbar,
