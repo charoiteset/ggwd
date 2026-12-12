@@ -1,3 +1,5 @@
+//go:build darwin || freebsd || linux || netbsd || windows
+
 package glfw
 
 import "testing"
