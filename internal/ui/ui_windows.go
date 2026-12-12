@@ -195,13 +195,17 @@ func (u *glfwBackend) surfaceTarget() (renderer.Target, error) {
 	return renderer.Target{Platform: renderer.PlatformWin32, HWND: w}, err
 }
 
-// updateSurfaceWindowState does nothing: only Metal asks what the window is doing.
+// Win32 has no extra state to report. DirectX resizes the swap chain from the
+// framebuffer dimensions passed to Prepare, including during modal resizing.
 func (u *glfwBackend) updateSurfaceWindowState() error {
+	if u.surface != nil {
+		u.surface.SetState(renderer.WindowState{})
+	}
 	return nil
 }
 
 func (u *glfwBackend) isWindowOccluded() (bool, error) {
-	// An invisible screen is detected by the DirectX driver and paced by the frame loop instead.
+	// DirectX reports occlusion to the frame pacer through SubmitResult.Occluded.
 	return false, errors.ErrUnsupported
 }
 

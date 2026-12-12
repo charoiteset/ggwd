@@ -15,8 +15,14 @@
 package ui
 
 import (
+	"context"
 	"math"
+	"reflect"
 	"testing"
+
+	"github.com/ironpark/ggwd/internal/thread"
+	"github.com/ironpark/ggwd/renderer"
+	"github.com/ironpark/ggwd/renderer/renderertest"
 )
 
 func TestMonitorDPI(t *testing.T) {
@@ -58,5 +64,57 @@ func TestInitialWindowSizeForCreate(t *testing.T) {
 	// With scaleToMonitor=false, CreateWindow receives rounded GLFW pixels.
 	if w, h := initialWindowSizeForCreate(800, 600, 1.5, false); w != 1200 || h != 900 {
 		t.Fatalf("scaleToMonitor=false at 1.5x: got (%d, %d); want (1200, 900)", w, h)
+	}
+}
+
+// No native calls are needed while the fake renderer draws the resize frame.
+type resizeThread struct{ thread.Thread }
+
+func (resizeThread) NestedLoop(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+type resizeApp struct{ *renderertest.Fake }
+
+func (a resizeApp) HandleEvent(ev Event) error {
+	if _, ok := ev.(FrameEvent); ok {
+		a.Record("FrameEvent")
+	}
+	return nil
+}
+
+func TestWin32ForcedResizeFrame(t *testing.T) {
+	r := &renderertest.Fake{}
+	ui := &UserInterface{mainThread: resizeThread{}, renderer: r}
+	ui.pollingEvents = true
+	w := &glfwBackend{ui: ui, bufferOnceSwapped: true, context: newEventContext(resizeApp{r}, nil)}
+	// A renderer without a surface must also tolerate the state update.
+	if err := w.updateSurfaceWindowState(); err != nil {
+		t.Fatal(err)
+	}
+
+	target := renderer.Target{Platform: renderer.PlatformWin32, HWND: 1}
+	s, err := r.NewSurface(target, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.surface = s
+	w.context.setSurface(s)
+	w.context.frameRequested.Store(false)
+	w.forceUpdateFrameDuringPollEvents(900, 600, 1.5)
+
+	want := []renderertest.Call{
+		{Method: "NewSurface", Surface: 1, Target: target},
+		{Method: "SetState", Surface: 1},
+		{Method: "BeginFrame"},
+		{Method: "Prepare", Surface: 1, Width: 900, Height: 600},
+		{Method: "FrameEvent"},
+		{Method: "End"},
+		{Method: "Submit", Present: true},
+		{Method: "FinishForcedFrame"},
+	}
+	if got := r.Calls(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("forced resize calls = %+v, want %+v", got, want)
 	}
 }
