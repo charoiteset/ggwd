@@ -357,7 +357,7 @@ func wlCanPresent(w *Window) bool {
 }
 
 // wlArmFrameCallback registers a wl_surface.frame callback on the main thread
-// immediately before host.Flush(true) so both EGL and Vulkan buffer commits
+// immediately before Renderer.Submit(true) so both EGL and Vulkan buffer commits
 // atomically attach the callback to the presented frame.
 //
 // wlArmFrameCallback must be called from the main thread.
