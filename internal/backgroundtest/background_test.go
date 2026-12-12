@@ -20,16 +20,20 @@
 package backgroundtest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image/color"
 	"os"
+	"os/exec"
 	"runtime"
 	"testing"
 	"time"
 
 	"github.com/ironpark/ggfx"
 	"github.com/ironpark/ggwd"
+	"github.com/ironpark/ggwd/renderer"
+	"github.com/ironpark/ggwd/renderer/renderertest"
 )
 
 func init() {
@@ -40,6 +44,13 @@ func init() {
 var result error
 
 func TestMain(m *testing.M) {
+	if os.Getenv("GGWD_TEST_FAKE_RENDERER") == "1" {
+		if err := runFake(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	result = run()
 	os.Exit(m.Run())
 }
@@ -133,4 +144,66 @@ func TestBackgroundFramesRunWhileTheWindowIsAway(t *testing.T) {
 	if result != nil {
 		t.Error(result)
 	}
+}
+
+// Run must start on the main thread and can only run once per process.
+func TestRendererLifecycle(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0])
+	cmd.Env = append(os.Environ(), "GGWD_TEST_FAKE_RENDERER=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("renderer lifecycle: %v\n%s", err, out)
+	}
+}
+
+func runFake() error {
+	r := new(renderertest.Fake)
+	err := ggwd.Run(ggwd.HandlerFunc(func(ev ggwd.Event) error {
+		switch e := ev.(type) {
+		case ggwd.StartEvent:
+			if _, err := ggwd.NewWindow(&ggwd.WindowOptions{Hidden: true, Width: 80, Height: 60}); err != nil {
+				return err
+			}
+			ggwd.RequestBackgroundFrame()
+		case ggwd.BackgroundFrameEvent:
+			r.Record("background")
+		case ggwd.FrameEvent:
+			if e.Width <= 0 || e.Height <= 0 || e.Surface == nil || e.Screen != nil || e.Kept || e.SetDamage != nil || e.SetLoops != nil {
+				return fmt.Errorf("unexpected frame %+v", e)
+			}
+			r.Record("draw")
+			e.Window.Close()
+		case ggwd.ClosedEvent:
+			r.Record("closed")
+		}
+		return nil
+	}), &ggwd.RunOptions{Renderer: r})
+	if err != nil {
+		return err
+	}
+	// Allow extra platform state updates and idle iterations.
+	want := []string{"Start", "NewSurface", "BeginFrame", "background", "End", "BeginFrame", "Prepare", "draw", "End", "Submit", "ReleaseSync", "closed", "Stop"}
+	if runtime.GOOS == "darwin" {
+		want = append([]string{"Start", "NewSurface", "SetState"}, want[2:]...)
+	}
+	calls := r.Calls()
+	for _, c := range calls {
+		if c.Method == "NewSurface" && runtime.GOOS == "darwin" && (c.Target.Platform != renderer.PlatformCocoa || c.Target.NSView == 0 || c.Target.NSWindow == 0 || c.Target.GL != nil) {
+			return fmt.Errorf("bad Cocoa target %+v", c.Target)
+		}
+		if c.Method == "SetState" && runtime.GOOS == "darwin" && !c.State.Hidden {
+			return fmt.Errorf("hidden Cocoa window state %+v", c.State)
+		}
+		if c.Method == "Submit" && c.Present {
+			return errors.New("hidden window presented")
+		}
+		if len(want) > 0 && c.Method == want[0] {
+			want = want[1:]
+		}
+	}
+	if len(want) > 0 {
+		return fmt.Errorf("missing %v in %+v", want, calls)
+	}
+	return nil
 }

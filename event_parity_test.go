@@ -13,6 +13,8 @@ import (
 	"testing/fstest"
 
 	"github.com/ironpark/ggwd/internal/ui"
+	"github.com/ironpark/ggwd/renderer"
+	"github.com/ironpark/ggwd/renderer/renderertest"
 )
 
 // uiEvents has one of every event of internal/ui. TestEventTypesMatch fails when one is missing.
@@ -129,6 +131,10 @@ func TestEventTypesMatch(t *testing.T) {
 			}
 		}
 		for _, f := range pub {
+			// The public adapter derives deprecated fields from the prepared surface.
+			if name == "FrameEvent" && slices.Contains([]string{"Screen", "Kept", "SetDamage", "SetLoops"}, f) {
+				continue
+			}
 			renamed := false
 			for _, r := range renamedFields[name] {
 				renamed = renamed || r == f
@@ -169,6 +175,12 @@ func TestEventConversionKeepsFields(t *testing.T) {
 			switch {
 			case f.Type() == reflect.TypeFor[ui.AppWindow]():
 				f.Set(reflect.ValueOf(window))
+			case f.Type() == reflect.TypeFor[renderer.Surface]():
+				s, err := new(renderertest.Fake).NewSurface(renderer.Target{}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.Set(reflect.ValueOf(s))
 			case f.Kind() == reflect.String:
 				f.SetString("x")
 			case f.Kind() == reflect.Bool:
