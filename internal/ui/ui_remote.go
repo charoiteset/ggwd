@@ -30,14 +30,12 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ironpark/ggfx/host"
-	ggfxremote "github.com/ironpark/ggfx/remote"
 	"github.com/ironpark/ggwd/internal/colormode"
 	"github.com/ironpark/ggwd/internal/file"
-	"github.com/ironpark/ggwd/internal/ggfxrenderer"
 	"github.com/ironpark/ggwd/internal/hook"
 	"github.com/ironpark/ggwd/internal/thread"
 	"github.com/ironpark/ggwd/remote"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 func init() {
@@ -64,7 +62,7 @@ func newRemoteUI(u *UserInterface) remoteBackend {
 }
 
 // remoteUI runs the app with its windows shown by a viewer: see package ggwd/remote. The app
-// draws through ggfx's remote driver, whose batches it puts in shared memory for the viewer, and
+// draws through the renderer, whose batches it puts in shared memory for the viewer, and
 // takes its input, its windows' sizes and scales, its monitors, and the system's color mode from
 // the viewer.
 type remoteUI struct {
@@ -139,6 +137,9 @@ type remoteUI struct {
 // runApp connects to the viewer, completes the v6 handshake, sets up the remote driver, and runs
 // the event loop.
 func (r *remoteUI) runApp(app App, options *RunOptions) error {
+	if options == nil || options.Renderer == nil {
+		return errors.New("ggwd: remote windows require a renderer")
+	}
 	u := r.u
 	c, err := remote.Dial(r.path)
 	if err != nil {
@@ -160,10 +161,6 @@ func (r *remoteUI) runApp(app App, options *RunOptions) error {
 	}
 	r.protoVersion = welcome.Version
 	c.SetVersion(r.protoVersion)
-	var info ggfxremote.Info
-	if err := info.UnmarshalBinary(welcome.Driver); err != nil {
-		return fmt.Errorf("ggwd: the remote viewer's driver: %w", err)
-	}
 	if err := c.Send(&remote.Hello{Version: r.protoVersion, PID: os.Getpid()}); err != nil {
 		return err
 	}
@@ -198,9 +195,6 @@ func (r *remoteUI) runApp(app App, options *RunOptions) error {
 	r.mu.Lock()
 	r.connReady = true
 	r.mu.Unlock()
-	if err := ggfxremote.Install(info, remoteTransport{r}); err != nil {
-		return err
-	}
 	colormode.SetOverride(r.colorMode)
 	defer r.releaseSharedMemory()
 
@@ -212,21 +206,19 @@ func (r *remoteUI) runApp(app App, options *RunOptions) error {
 	ctx, cancel := stdcontext.WithCancel(stdcontext.Background())
 	defer cancel()
 	var wg errgroup.Group
-	wg.Go(func() (err error) {
+	wg.Go(func() error {
 		defer cancel()
-		defer func() {
-			if termErr := host.Terminate(); termErr != nil {
-				err = errors.Join(err, termErr)
-			}
-		}()
 		var initErr error
 		if callErr := mt.Call(func() {
-			initErr = host.Init(&host.Options{MainThread: func(f func()) { _ = mt.Call(f) }})
+			u.needs, initErr = u.renderer.Start(renderer.Env{
+				MainThread: u.runOnMainThread,
+				Remote:     &renderer.RemoteLink{DriverInfo: welcome.Driver, Transport: remoteTransport{r}},
+			})
 		}); callErr != nil {
 			return callErr
 		}
 		if initErr != nil {
-			return initErr
+			return errors.Join(initErr, u.renderer.Stop())
 		}
 		return r.loop(app)
 	})
@@ -252,7 +244,7 @@ func (r *remoteUI) loop(app App) (err error) {
 	defer func() {
 		if errors.Is(err, remote.ErrViewerGone) {
 			// Ensure every open window receives ClosedEvent regardless of which call
-			// (read, frame, Idle, Flush) observed the viewer disconnect first.
+			// (read, frame, Idle, Submit) observed the viewer disconnect first.
 			_ = u.dispatchEvents()
 		} else if errors.Is(err, RegularTermination) && !r.isGone() {
 			// When the app returns RegularTermination directly (e.g. ggui's App.Close,
@@ -261,7 +253,7 @@ func (r *remoteUI) loop(app App) (err error) {
 			r.finishTermination()
 		}
 		u.setRunning(false)
-		if termErr := host.Terminate(); termErr != nil {
+		if termErr := u.renderer.Stop(); termErr != nil {
 			err = errors.Join(err, termErr)
 		}
 		u.setTerminated()
@@ -331,7 +323,7 @@ func (r *remoteUI) loop(app App) (err error) {
 			}
 			// What it drew goes to the viewer as a batch of its own unless a frame follows.
 			if !r.frameReady() {
-				if _, err := host.Flush(false); err != nil {
+				if _, err := r.u.renderer.Submit(false); err != nil {
 					return err
 				}
 			}
@@ -382,11 +374,11 @@ func (r *remoteUI) finishTermination() {
 
 	for _, w := range toDispose {
 		if w.surface != nil {
-			_ = w.surface.DisposeSync()
+			_ = w.surface.ReleaseSync()
 			w.surface = nil
 		}
 	}
-	_, _ = host.Flush(false)
+	_, _ = r.u.renderer.Submit(false)
 	if lastID == 0 {
 		lastID = 1
 	}
@@ -487,7 +479,7 @@ func (r *remoteUI) ended() bool {
 }
 
 // drainCloses runs on the loop goroutine outside any frame. It disposes surfaces of closed
-// windows, ships opDisposeSurface before sending CloseWindow for non-final closes, and emits a
+// windows, ships surface releases before sending CloseWindow for non-final closes, and emits a
 // single Closed message (without preceding CloseWindow messages) when all windows have closed.
 func (r *remoteUI) drainCloses() (bool, error) {
 	r.mu.Lock()
@@ -514,8 +506,8 @@ func (r *remoteUI) drainCloses() (bool, error) {
 	for _, w := range closing {
 		if w.surface != nil {
 			if gone {
-				w.surface.Dispose()
-			} else if err := w.surface.DisposeSync(); err != nil && disposeErr == nil {
+				w.surface.Release()
+			} else if err := w.surface.ReleaseSync(); err != nil && disposeErr == nil {
 				disposeErr = err
 			}
 			w.surface = nil
@@ -535,7 +527,7 @@ func (r *remoteUI) drainCloses() (bool, error) {
 		if alreadySent {
 			return true, nil
 		}
-		if _, err := host.Flush(false); err != nil {
+		if _, err := r.u.renderer.Submit(false); err != nil {
 			return true, err
 		}
 		lastID := closing[len(closing)-1].id
@@ -544,9 +536,9 @@ func (r *remoteUI) drainCloses() (bool, error) {
 		}
 		return true, nil
 	}
-	// Flush opDisposeSurface in a batch before CloseWindow so the viewer never replays a pending
+	// Flush surface releases in a batch before CloseWindow so the viewer never replays a pending
 	// batch for a surface whose window has already been torn down.
-	if _, err := host.Flush(false); err != nil {
+	if _, err := r.u.renderer.Submit(false); err != nil {
 		return false, err
 	}
 	for _, w := range closing {
@@ -594,14 +586,14 @@ func (r *remoteUI) minimizedFramePending() bool {
 
 func (r *remoteUI) handleMinimizedWindows() error {
 	r.mu.Lock()
-	var minimized []*remoteWindow
+	var minimized []readyWindow
 	for _, id := range r.winOrder {
 		w := r.wins[id]
 		if w != nil && !w.closed.Load() && w.haveCfg && (w.cfg.PixelWidth <= 0 || w.cfg.PixelHeight <= 0) && w.context.wantsFrame() {
 			w.context.frameRequested.Store(false)
 			if !w.minimizedSent {
 				w.minimizedSent = true
-				minimized = append(minimized, w)
+				minimized = append(minimized, readyWindow{w: w})
 			}
 		}
 	}
@@ -609,20 +601,7 @@ func (r *remoteUI) handleMinimizedWindows() error {
 	if len(minimized) == 0 {
 		return nil
 	}
-	f, err := host.BeginFrame()
-	if err != nil {
-		return err
-	}
-	for _, w := range minimized {
-		if !w.closed.Load() && w.surface != nil {
-			_, _ = f.Screen(w.surface, 0, 0)
-		}
-	}
-	if err := f.End(); err != nil {
-		return err
-	}
-	_, err = host.Flush(false)
-	return err
+	return r.draw(minimized)
 }
 
 func (r *remoteUI) idleReady() bool {
@@ -689,38 +668,9 @@ func (r *remoteUI) frame(input uint64) error {
 		return nil
 	}
 
-	f, err := host.BeginFrame()
-	if err != nil {
-		return err
-	}
 	r.input.Store(input)
 	r.presented = false
-	var anyOK bool
-	var herr error
-	for _, item := range ready {
-		if item.w.closed.Load() || item.w.surface == nil {
-			continue
-		}
-		screen, ok := f.Screen(item.w.surface, max(0, item.cfg.PixelWidth), max(0, item.cfg.PixelHeight))
-		if ok {
-			anyOK = true
-			herr = r.u.app.HandleEvent(FrameEvent{
-				Window: item.w,
-				Width:  item.cfg.PixelWidth, Height: item.cfg.PixelHeight, Scale: item.cfg.Scale,
-				Surface: ggfxrenderer.LegacyRemote(item.w.surface, screen),
-			})
-			if herr != nil {
-				break
-			}
-		}
-	}
-	if err := f.End(); err != nil {
-		return err
-	}
-	if herr != nil {
-		return herr
-	}
-	if _, err := host.Flush(anyOK); err != nil {
+	if err := r.draw(ready); err != nil {
 		return err
 	}
 	if !r.presented && input > r.reported {
@@ -728,6 +678,52 @@ func (r *remoteUI) frame(input uint64) error {
 		return r.send(&remote.Idle{InputSeq: input})
 	}
 	return nil
+}
+
+// draw prepares all windows in one frame. A zero config invalidates a minimized
+// surface without dispatching a FrameEvent or presenting a batch.
+func (r *remoteUI) draw(windows []readyWindow) error {
+	r.u.runOnMainThread(func() {
+		for _, item := range windows {
+			if !item.w.closed.Load() && item.w.surface != nil {
+				item.w.surface.SetState(renderer.WindowState{Hidden: !item.cfg.Visible || WindowState(item.cfg.State) == WindowStateMinimized})
+			}
+		}
+	})
+	present, err := r.prepare(windows)
+	if err != nil {
+		return err
+	}
+	_, err = r.u.renderer.Submit(present)
+	return err
+}
+
+func (r *remoteUI) prepare(windows []readyWindow) (present bool, err error) {
+	f, err := r.u.renderer.BeginFrame()
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if endErr := f.End(); endErr != nil {
+			err = endErr
+		}
+	}()
+	for _, item := range windows {
+		w, cfg := item.w, item.cfg
+		if w.closed.Load() || w.surface == nil {
+			continue
+		}
+		if !f.Prepare(w.surface, cfg.PixelWidth, cfg.PixelHeight) {
+			continue
+		}
+		present = true
+		if err := r.u.app.HandleEvent(FrameEvent{
+			Window: w, Width: cfg.PixelWidth, Height: cfg.PixelHeight, Scale: cfg.Scale, Surface: w.surface,
+		}); err != nil {
+			return false, err
+		}
+	}
+	return present, nil
 }
 
 // send sends m, and treats a viewer gone as the error that ends the loop.
@@ -912,7 +908,7 @@ func (r *remoteUI) colorMode() colormode.ColorMode {
 	return r.colorModeVal
 }
 
-// remoteTransport is ggfx's transport to the viewer: the batches go through the shared memory,
+// remoteTransport is the renderer's transport to the viewer: the batches go through the shared memory,
 // one at a time.
 type remoteTransport struct{ r *remoteUI }
 
@@ -1024,10 +1020,10 @@ func (r *remoteUI) newWindow(o *WindowOptions, handle any) (AppWindow, error) {
 	id := r.allocWindowIDLocked()
 	r.mu.Unlock()
 
-	var surf *host.Surface
+	var surf renderer.Surface
 	var err error
 	if callErr := u.mainThread.Call(func() {
-		surf, err = host.NewSurface(host.RemoteTarget{ID: id}, false)
+		surf, err = u.renderer.NewSurface(renderer.Target{Platform: renderer.PlatformRemote, RemoteID: id}, false)
 	}); callErr != nil {
 		return nil, callErr
 	}
@@ -1087,7 +1083,7 @@ func (r *remoteUI) newWindow(o *WindowOptions, handle any) (AppWindow, error) {
 	r.mu.Lock()
 	if r.gone {
 		r.mu.Unlock()
-		surf.Dispose()
+		surf.Release()
 		return nil, remote.ErrViewerGone
 	}
 	r.wins[id] = w
@@ -1101,7 +1097,7 @@ func (r *remoteUI) newWindow(o *WindowOptions, handle any) (AppWindow, error) {
 		delete(r.wins, id)
 		r.winOrder = slices.DeleteFunc(r.winOrder, func(x uint32) bool { return x == id })
 		r.mu.Unlock()
-		surf.Dispose()
+		surf.Release()
 		r.lost()
 		return nil, remote.ErrViewerGone
 	}
