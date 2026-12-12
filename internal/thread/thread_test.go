@@ -156,8 +156,10 @@ func TestLoopAndStopUnblocksCall(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("LoopAndStop must unblock a blocking Call")
 	}
-	if !errors.Is(callErr, thread.ErrThreadStopped) {
-		t.Errorf("unblocked Call err = %v, want ErrThreadStopped", callErr)
+	// The Call races with the canceled loop: the loop either ran the function before it saw the
+	// cancellation, or stopped first.
+	if callErr != nil && !errors.Is(callErr, thread.ErrThreadStopped) {
+		t.Errorf("unblocked Call err = %v, want nil or ErrThreadStopped", callErr)
 	}
 }
 
