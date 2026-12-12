@@ -356,7 +356,7 @@ func (u *UserInterface) registerGLFWGlobalCallbacks() error {
 
 // reinitGLFWForX11Fallback tears down a failed Wayland GLFW session after glfwInitOnce
 // has already been consumed and reinitializes GLFW with X11 forced. It must be called
-// from the main thread and does not re-call host.Init().
+// from the main thread and does not call Renderer.Start again.
 func (u *UserInterface) reinitGLFWForX11Fallback() error {
 	clear(glfwSystemCursors)
 	_ = glfw.Terminate()

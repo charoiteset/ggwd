@@ -444,3 +444,27 @@ func TestWLSetWindowSizeWithViewportKeepsScale(t *testing.T) {
 		t.Errorf("window size at 1.6x = %dx%d, want 448x480", fw, fh)
 	}
 }
+
+func TestWLResizeWhileHidden(t *testing.T) {
+	w := new(Window)
+	w.platform.wl.eglWindow = 1
+	resize := wlEGLWindowResize
+	defer func() { wlEGLWindowResize = resize }()
+	var width, height int32
+	wlEGLWindowResize = func(window uintptr, x, y, dx, dy int32) {
+		width, height = x, y
+	}
+	reported := false
+	w.callbacks.fbsize = func(w *Window, fw, fh int) {
+		reported = true
+		if fw != 640 || fh != 480 || int(width) != fw || int(height) != fh {
+			t.Errorf("framebuffer %dx%d, EGL %dx%d at callback, want 640x480", fw, fh, width, height)
+		}
+	}
+	if err := w.wlSetWindowSize(640, 480); err != nil {
+		t.Fatal(err)
+	}
+	if !reported || wlCanPresent(w) {
+		t.Errorf("hidden resize reported = %t, can present = %t", reported, wlCanPresent(w))
+	}
+}

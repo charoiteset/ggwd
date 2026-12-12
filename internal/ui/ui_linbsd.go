@@ -67,7 +67,7 @@ func setApplePressAndHoldEnabled(enabled bool) {
 	// Do nothing.
 }
 
-func isGLXExtensionForGL2Available() bool {
+func glxSupportsGLES() bool {
 	out, err := exec.Command("glxinfo").Output()
 	if err != nil {
 		return false
@@ -108,65 +108,26 @@ func isGLXExtensionForGL2Available() bool {
 //
 // setOpenGLWindowHints must be called from the main thread.
 func (u *UserInterface) setOpenGLWindowHints() error {
-	if isWayland() {
-		// Wayland always uses EGL; never invoke glxinfo.
-		if err := glfw.WindowHint(glfw.ContextCreationAPI, glfw.EGLContextAPI); err != nil {
-			return err
-		}
-		if u.needs.GL == renderer.GLES {
-			if err := glfw.WindowHint(glfw.ClientAPI, glfw.OpenGLESAPI); err != nil {
-				return err
-			}
-			if err := glfw.WindowHint(glfw.ContextVersionMajor, 3); err != nil {
-				return err
-			}
-			if err := glfw.WindowHint(glfw.ContextVersionMinor, 0); err != nil {
-				return err
-			}
-			return nil
-		}
-		if err := glfw.WindowHint(glfw.ClientAPI, glfw.OpenGLAPI); err != nil {
-			return err
-		}
-		if err := glfw.WindowHint(glfw.ContextVersionMajor, 3); err != nil {
-			return err
-		}
-		if err := glfw.WindowHint(glfw.ContextVersionMinor, 2); err != nil {
-			return err
-		}
-		return nil
-	}
-
+	client, minor := glfw.OpenGLAPI, 2
 	if u.needs.GL == renderer.GLES {
-		if err := glfw.WindowHint(glfw.ClientAPI, glfw.OpenGLESAPI); err != nil {
-			return err
-		}
-		if err := glfw.WindowHint(glfw.ContextVersionMajor, 3); err != nil {
-			return err
-		}
-		if err := glfw.WindowHint(glfw.ContextVersionMinor, 0); err != nil {
-			return err
-		}
-		// Use GLX if the extension allows, or use EGL otherwise.
-		// Prefer GLX since EGL might not work well on Wayland (#3152).
-		if !isGLXExtensionForGL2Available() {
-			if err := glfw.WindowHint(glfw.ContextCreationAPI, glfw.EGLContextAPI); err != nil {
-				return err
-			}
-		}
-		return nil
+		client, minor = glfw.OpenGLESAPI, 0
 	}
 
-	if err := glfw.WindowHint(glfw.ClientAPI, glfw.OpenGLAPI); err != nil {
+	// Wayland always uses EGL. Only probe GLX for an ES context on X11.
+	source := glfw.NativeContextAPI
+	if isWayland() || (client == glfw.OpenGLESAPI && !glxSupportsGLES()) {
+		source = glfw.EGLContextAPI
+	}
+	if err := glfw.WindowHint(glfw.ContextCreationAPI, source); err != nil {
+		return err
+	}
+	if err := glfw.WindowHint(glfw.ClientAPI, client); err != nil {
 		return err
 	}
 	if err := glfw.WindowHint(glfw.ContextVersionMajor, 3); err != nil {
 		return err
 	}
-	if err := glfw.WindowHint(glfw.ContextVersionMinor, 2); err != nil {
-		return err
-	}
-	return nil
+	return glfw.WindowHint(glfw.ContextVersionMinor, minor)
 }
 
 // glfwMonitorSizeInGLFWPixels must be called from the main thread.
@@ -337,14 +298,12 @@ func (u *glfwBackend) surfaceTarget() (renderer.Target, error) {
 	return renderer.Target{Platform: renderer.PlatformX11, Display: dpy, Window: win}, nil
 }
 
-// updateSurfaceWindowState tells the surface whether the window is hidden, unmapped,
-// suspended, or waiting for a Wayland frame callback so drivers skip presenting to it.
+// The loop sets Hidden directly on Wayland using the same presentation
+// decision it uses to arm the frame callback. X11 has no state to report.
 func (u *glfwBackend) updateSurfaceWindowState() error {
-	if u.surface == nil || !isWayland() {
-		return nil
+	if u.surface != nil {
+		u.surface.SetState(renderer.WindowState{})
 	}
-	hidden := !u.window.IsMapped() || u.window.IsSuspended() || !u.window.CanPresent()
-	u.surface.SetState(renderer.WindowState{Hidden: hidden})
 	return nil
 }
 
