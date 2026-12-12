@@ -14,8 +14,10 @@
 
 // Package remote is the protocol between an app whose window is shown by another process, the
 // viewer, and that viewer. The viewer owns the real window and the GPU; the app opens neither.
-// Its frames are drawn by ggfx's remote driver (github.com/ironpark/ggfx/remote), whose batches
-// of driver calls this protocol carries, and its input comes from the viewer's window.
+// The app supplies a renderer that supports remote targets. Its Start method
+// receives the viewer's opaque driver information and a batch transport in
+// renderer.Env.Remote. The protocol carries batches to the viewer and input
+// back to the app. Both ends must agree on the renderer's batch format.
 //
 // An app runs remotely when it is built with the ggwd_remote build tag and EnvSocket names the
 // viewer's socket when it starts; otherwise it opens its windows as usual. The tag only links the
@@ -101,6 +103,6 @@
 // and the name is that of a file mapping in the session's Local namespace, random, which the
 // viewer opens and maps, then closes its handle to. A frame is at most MaxFrameSize bytes.
 //
-// The batches themselves are ggfx's wire format, versioned on their own: the Welcome's driver info
-// carries that version, and the app refuses a viewer of another.
+// The renderer defines the format and version of its batches. It can reject
+// incompatible driver information during Start.
 package remote

@@ -14,7 +14,9 @@
 
 // Package ggwd is the window system ggui is built on: windows, an event loop that delivers
 // input and frames as events, and the platform's cursor, clipboard, monitors, IME and native
-// hooks. It renders with ggfx (github.com/ironpark/ggfx) through ggfx/host, ggfx's renderer API.
+// hooks. The application supplies a renderer through [RunOptions.Renderer].
+// Apps drawing with ggfx can use github.com/ironpark/ggui/wdfx. Apps that
+// only need window events can specify renderer.None from github.com/ironpark/ggwd/renderer.
 //
 // The events carry the input vocabulary, which is ggwd's too: the [Key]s, named after the UI
 // Events code values, the [Mods], a [Keyboard] that tracks the held keys and a [Chord], a shortcut
@@ -25,20 +27,16 @@
 // on a tick.
 //
 //	func main() {
-//	    var window *ggwd.Window
 //	    err := ggwd.Run(ggwd.HandlerFunc(func(ev ggwd.Event) error {
 //	        switch ev := ev.(type) {
 //	        case ggwd.StartEvent:
-//	            w, err := ggwd.NewWindow(&ggwd.WindowOptions{Title: "Title", Width: 640, Height: 480})
-//	            if err != nil {
-//	                return err
-//	            }
-//	            window = w
+//	            _, err := ggwd.NewWindow(&ggwd.WindowOptions{Title: "Events", Width: 640, Height: 480})
+//	            return err
 //	        case ggwd.FrameEvent:
-//	            // Draw ev.Screen, a *ggfx.Image.
+//	            log.Printf("Window size in pixels: %d x %d", ev.Width, ev.Height)
 //	        }
 //	        return nil
-//	    }), nil)
+//	    }), &ggwd.RunOptions{Renderer: renderer.None})
 //	    if err != nil {
 //	        log.Fatal(err)
 //	    }

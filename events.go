@@ -21,8 +21,8 @@ import (
 	"github.com/ironpark/ggwd/renderer"
 )
 
-// Event is what a Handler receives. Every event but StartEvent, WakeEvent, SystemColorModeEvent,
-// MonitorEvent, QuitEvent and ReopenEvent belongs to a Window.
+// Event is what a Handler receives. Every event but StartEvent, WakeEvent, BackgroundFrameEvent,
+// SystemColorModeEvent, MonitorEvent, QuitEvent and ReopenEvent belongs to a Window.
 //
 // Positions and sizes are in device-independent pixels (DIP), and the positions in input events
 // are relative to the window's client area.

@@ -3,9 +3,8 @@
 ggwd is the window system of [ggui](https://github.com/ironpark/ggui), split out of
 [ggfx](https://github.com/ironpark/ggfx), which is itself a fork of
 [Ebitengine](https://github.com/hajimehoshi/ebiten) at tag `v2.10.2`. The window code here is
-Ebitengine's `internal/ui`, `internal/glfw` and the root package's window API, changed as below,
-and it renders with ggfx through ggfx/host, ggfx's renderer API. Its history before the split is in
-ggfx's.
+Ebitengine's `internal/ui`, `internal/glfw` and the root package's window API, changed as below.
+The application supplies a renderer through `ggwd/renderer`. The history before the split is in ggfx.
 
 Upstream commits to `internal/ui` and `internal/glfw` are cherry-picked here with their paths
 rewritten; they are not expected to merge cleanly.
@@ -128,7 +127,7 @@ process.
   Composer and its sessions are UI-level and live in ggui.
 - Runtime validation of Windows native hooks (OLE drag-over, IMM composition,
   WM_GETOBJECT); they are implemented and cross-built. macOS native hooks have
-  a two-window smoke test in `examples/nativehooks`.
+  a two-window smoke test in ggui’s `examples/windowing/nativehooks`.
 - X11's input method was only checked by injecting the preedit into the window:
   no ibus or fcitx ran against it.
 - The `!android && !ios && !js && !nintendosdk && !playstation5` build

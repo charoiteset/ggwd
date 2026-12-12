@@ -167,7 +167,7 @@ func newMessage(t uint8) Message {
 // Welcome is the viewer's first message.
 type Welcome struct {
 	Version uint16
-	// Driver is the viewer's graphics driver info, as ggfx/remote.Info.MarshalBinary makes it.
+	// Driver is opaque driver information passed to the app's renderer at startup.
 	Driver []byte
 }
 

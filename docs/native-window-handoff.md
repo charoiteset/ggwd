@@ -1,3 +1,6 @@
+> **Historical document.** This brief predates the split of ggwd from ggfx.
+> See [Windows and the event loop](window.md) for the current API.
+
 # Handoff: step 2, native window hooks
 
 This is the brief for the next piece of work on ggfx and ggui: make ggfx own

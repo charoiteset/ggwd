@@ -1,5 +1,5 @@
-// Package renderer is the seam between ggwd's loop and whatever draws and presents its windows.
-// ggwd calls a Renderer; a Renderer never calls ggwd. It imports nothing but the standard library.
+// Package renderer defines how ggwd's event loop asks an application-supplied
+// renderer to draw and present windows. It depends only on the standard library.
 //
 // Unless otherwise specified, methods run on the loop goroutine (the main thread in
 // single-thread mode). Browser startup, frames and handlers run outside JS callbacks,
@@ -8,9 +8,8 @@ package renderer
 
 import "image"
 
-// Renderer draws and presents ggwd's windows. ggwd calls it from the goroutines documented per
-// method. None is the renderer of windows nothing draws to (no client API, FrameEvent.Surface
-// nil, a frame that ran counts as presented so windows still show).
+// Renderer draws and presents ggwd's windows. Use [None] for windows that
+// receive events without rendering.
 type Renderer interface {
 	// Start brings the renderer up. Called once, on the main thread, after the platform is
 	// initialized and before the first window is created. In the browser it may block on
@@ -31,8 +30,8 @@ type Renderer interface {
 	BeginFrame() (Frame, error)
 
 	// Submit runs the commands of the frames since the last Submit and, when present is set,
-	// presents every drawable surface prepared since, before returning. Called once per loop iteration, presenting or not
-	// (renderer caches expire by submits). Before Submit(true) on Wayland, ggwd has armed every
+	// presents the prepared drawable surfaces before returning. Submissions also
+	// advance caches on iterations without a present. Before Submit(true) on Wayland, ggwd has armed every
 	// presented window's wl_surface.frame on the main thread.
 	Submit(present bool) (SubmitResult, error)
 

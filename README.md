@@ -3,10 +3,26 @@
 ggwd is the window system of [ggui](https://github.com/ironpark/ggui):
 windows, an event loop that delivers input and frames as events, and the
 platform's cursor, clipboard, monitors, IME, drag and drop, accessibility and
-native hooks. It came out of [ggfx](https://github.com/ironpark/ggfx), the
-renderer it draws with, and uses nothing of ggfx but its public API, the renderer's in `ggfx/host`.
+native hooks. The application supplies a [renderer](renderer/renderer.go).
+ggwd owns window lifetime, frame scheduling and input. The renderer owns
+the drawing API and presentation.
 
-It also carries the input vocabulary: the keys, named after the
+## Choosing a renderer
+
+Pass a renderer in `ggwd.RunOptions.Renderer`. For [ggfx](https://github.com/ironpark/ggfx),
+use [ggui/wdfx](https://pkg.go.dev/github.com/ironpark/ggui/wdfx).
+For a window that only handles events, use `renderer.None`.
+
+```go
+err := ggwd.Run(handler, &ggwd.RunOptions{Renderer: renderer.None})
+```
+
+**Upgrading to v0.7.0?** [Migrate your Run and FrameEvent calls](docs/migration-v0.7.md).
+Passing nil options or a nil renderer now returns `ggwd.ErrNoRenderer`.
+
+## Input
+
+ggwd also carries the input vocabulary: the keys, named after the
 [UI Events code values](https://www.w3.org/TR/uievents-code/) (`Key.Code`,
 `KeyFromCode`), the modifiers (`Mods`, with `Cmd` for the platform's command
 key), `Keyboard`, which tracks the held keys, and `Chord`, a shortcut such as
@@ -24,10 +40,17 @@ against Ebitengine, which the window code derives from.
 
 ggwd requires Go 1.27 or later, and so macOS 13 Ventura or later.
 
-- macOS: Cocoa, with Metal or OpenGL
-- Windows: Win32, with DirectX 11/12 or OpenGL
-- Linux, FreeBSD, NetBSD: Wayland (`libwayland-client.so.0`) and X11 (`libX11.so.6`) in pure Go (`CGO_ENABLED=0` via `purego`), with OpenGL (EGL/GLX) or Vulkan (via ggfx Zig driver)
-- Browser: one canvas, with WebGL, via `GOOS=js GOARCH=wasm`
+- macOS: Cocoa
+- Windows: Win32
+- Linux, FreeBSD, NetBSD: Wayland (`libwayland-client.so.0`) and X11 (`libX11.so.6`) in pure Go (`CGO_ENABLED=0` via `purego`)
+- Browser: one canvas via `GOOS=js GOARCH=wasm`
+
+When cross-compiling for FreeBSD without cgo, use purego's compiler flag
+for its FreeBSD startup symbols.
+
+```sh
+GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -gcflags=github.com/ebitengine/purego/internal/fakecgo=-std ./...
+```
 
 ### Linux / BSD display backend selection
 

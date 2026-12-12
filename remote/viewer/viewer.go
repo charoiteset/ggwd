@@ -17,7 +17,7 @@
 // window, and the app's requests applied to it. It is apart from package remote, which the app's
 // side imports too, because it needs package ggwd.
 //
-// A viewer replays an app's batches inside frames of its own (see ggfx's package remote) and
+// A viewer replays an app's batches inside frames of its own and
 // acknowledges each, and the app draws no further than two batches ahead of the acks. A window
 // that is hidden, minimized or occluded gets no FrameEvents, so a viewer that replayed only in
 // those would stall its app; it replays in a ggwd.BackgroundFrameEvent, which

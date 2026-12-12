@@ -10,31 +10,43 @@ gone, inside `internal/ui` as well as on the public surface.
 ```
 ggwd.Run / ggwd.Window / ggwd.Event              public API (root package)
 internal/ui: UserInterface + appWindow/glfwBackend one process, N windows, one loop
-ggfx/host: Init, NewSurface, BeginFrame, Flush     the renderer: one device, N surfaces
+ggwd/renderer.Renderer                            one renderer, one surface per window
 ```
 
-### Renderer: `ggfx/host`
+### Renderer contract
 
-ggwd renders with ggfx through `ggfx/host`, and nothing else of ggfx. A
-`host.Surface` is one presentation target: a CAMetalLayer on macOS, a DXGI swap
-chain on Windows, the default framebuffer of a GL context, or the canvas in a
-browser. The renderer owns one device and any number of surfaces. A window
-creates its surface from what the platform has (`host.NSView`, `host.HWND`,
-`host.X11Window`, `host.WaylandSurface`, `host.GLWindow`, `host.Canvas`), and a
-frame draws to `Frame.Screen(surface, w, h)` between `host.BeginFrame` and
-`Frame.End`.
+Set `RunOptions.Renderer` before calling `Run`. Missing options or a nil renderer
+return `ErrNoRenderer` before platform startup. Use `renderer.None` to receive
+window events without drawing. Such windows still receive frames and can be
+shown after their first frame. A remote app requires a renderer that supports
+remote targets.
 
-`host.Flush(present)` presents every surface whose screen image was drawn
-to since the previous flush. A surface that was not drawn is left alone, so a
-frame for one window does not disturb the others. When a flush presents several
-surfaces, only the first waits for vsync; the others present without waiting,
-so N windows do not wait N refreshes.
+The [renderer package](../renderer/renderer.go) defines the contract. For
+ggfx, [ggui/wdfx](https://pkg.go.dev/github.com/ironpark/ggui/wdfx) supplies
+the implementation and exposes the prepared image through `wdfx.Frame(ev)`.
 
-With OpenGL, GL contexts do not share vertex arrays or framebuffers, so the
-renderer draws in one context only: a hidden window's, which `internal/ui`
-creates and hands over with `host.SetGLContext`. Every window's context shares
-objects with it and copies its screen from there when presenting, so a window
-closes without taking the drawn objects with it.
+1. On the main thread, ggwd calls `Start` once after platform initialization.
+   The returned `Needs` can request shared GL contexts or a Win32 window
+   without a redirection bitmap. For GL, ggwd passes a hidden context to
+   `UseGLContext` and keeps it alive until shutdown.
+2. Each window supplies a `Target` to `NewSurface`. It includes the native
+   handles and, when requested, a GL presenter. Use `Target.Platform` for
+   backend selection because Wayland can fall back to X11 after `Start`.
+3. The main thread updates the surface with `SetState` before drawing.
+   On the loop goroutine, ggwd calls `BeginFrame`, then `Prepare` and the
+   handler for a drawable surface. Each successful begin has one `End`.
+   A background frame has no surface. Remote frames can prepare multiple
+   surfaces, including a minimized surface at zero size.
+4. `Submit(true)` presents prepared, visible surfaces. `Submit(false)` runs
+   queued work without presenting. The loop uses `SubmitResult.Occluded`
+   for pacing and calls `Idle` when all desktop windows become inactive.
+5. Before destroying a native window, ggwd waits for `ReleaseSync` on the
+   loop goroutine. At shutdown `Stop` drains the renderer before the
+   platform destroys remaining windows and GL contexts.
+
+In the browser, startup and frames run outside JavaScript callbacks so the
+renderer can await promises. Each target carries its own canvas. A renderer
+can report the actual drawing buffer size through `DrawableSize`.
 
 ### UI: process and windows
 
@@ -46,10 +58,10 @@ initialization, the monitors, the open windows in creation order, the event
 queue, the preferred color mode, the error, and the loop.
 
 Per-window state (`glfwBackend`, or the canvas): the platform handle, its
-`host.Surface`, the window's settings (`windowSettings`: what `NewWindow` was
+`renderer.Surface`, the window's settings (`windowSettings`: what `NewWindow` was
 given and what the app set since), the DIP size and position bookkeeping,
 fullscreen restore data, the cursor shape, a snapshot of its state for the
-getters, and an `eventContext` that runs its frames: it hands the screen image
+getters, and an `eventContext` that runs its frames: it hands the prepared surface
 to the app as a `FrameEvent` and does nothing else. `appWindow` is what the app
 holds; its methods run on the main thread and do nothing once the window is
 closed.
@@ -73,15 +85,16 @@ One iteration of the loop:
    gather its pixel size and monitor.
 3. On the loop's goroutine, dispatch the queued events. Run ends here when no
    window is open, so a handler can still open one on the last `ClosedEvent`.
-4. Apply icons that could not be applied yet (a fullscreen window takes none).
-5. For every window with a frame pending: run its frame.
-6. `host.Flush(present)` once, which presents every drawn surface, and pace:
-   the vsync-ignored detection and the unfocused sleep apply once per
-   iteration, not per window.
+4. Run a requested `BackgroundFrameEvent` and apply pending window icons.
+5. Draw each eligible window with a pending request. During a live resize on
+   macOS or Windows, the platform can force an extra frame. ggwd submits it
+   and calls `FinishForcedFrame` while the main thread serves nested calls.
+6. On Wayland, arm the frame callbacks of presenting windows on the main
+   thread immediately before `Submit(true)`. Submit once for the iteration
+   and pace the loop at the fastest monitor that presented.
 
 Window creation, destruction and every GLFW call go through the main thread.
-Frames are rendered on the renderer's thread in multithread mode; N windows are
-drawn sequentially there.
+The loop goroutine dispatches frame events sequentially.
 
 ### Threads
 
@@ -112,8 +125,7 @@ type HandlerFunc func(Event) error
 func Run(h Handler, options *RunOptions) error
 
 type RunOptions struct {
-    GraphicsLibrary host.GraphicsLibrary
-    ColorSpace      host.ColorSpace
+    Renderer        renderer.Renderer // required
     SingleThread    bool
     MacOS   MacOSOptions   // PressAndHold
     Windows WindowsOptions // SkipTaskbar
@@ -212,18 +224,20 @@ func native.SetAccessibilityHandlers(w *Window, children func() uintptr, hitTest
 func native.SetGetObjectHandler(w *Window, f func(wparam, lparam uintptr) (uintptr, bool))
 ```
 
-Events. Every event but `StartEvent`, `WakeEvent`, `SystemColorModeEvent` and
-`MonitorEvent` has a `Window *Window` field.
+Events carry a `Window *Window` field except for app-wide events
+(`StartEvent`, `WakeEvent`, `BackgroundFrameEvent`, `SystemColorModeEvent`,
+`MonitorEvent`, `QuitEvent` and `ReopenEvent`).
 
 | event | fields | when |
 |---|---|---|
 | `StartEvent` | | once, before anything else |
+| `BackgroundFrameEvent` | | after `RequestBackgroundFrame`, even when all windows are hidden |
 | `WakeEvent` | | once for every `Wake` |
 | `SystemColorModeEvent` | `Mode ColorMode` | the system's color mode changed; noticed within a second |
 | `MonitorEvent` | | a monitor was connected or disconnected; not in the browser |
 | `ResizeEvent` | `Width, Height float64` (DIP), `Scale` | right after creation, and whenever the size or scale changes |
 | `MoveEvent` | `X, Y float64` (DIP on the monitor) | right after creation, and whenever the window moves; not in the browser |
-| `FrameEvent` | `Screen *ggfx.Image` (pixels), `Scale float64` | after `RequestFrame`, after a resize, when the window is first shown |
+| `FrameEvent` | `Width, Height int` (pixels), `Scale float64`, `Surface renderer.Surface` | after `RequestFrame`, after a resize, when the window is first shown |
 | `FocusEvent` | `Focused bool` | |
 | `WindowStateEvent` | `State WindowState` | minimized, maximized, fullscreen or restored, by the app, the user or the platform; the browser reports fullscreen alone |
 | `CloseEvent` | | the user asked to close; the window closes after the event unless `KeepOpen()` was called |
@@ -240,8 +254,9 @@ Events. Every event but `StartEvent`, `WakeEvent`, `SystemColorModeEvent` and
 | `DragEvent` | `Phase DragPhase`, `X, Y float64`, `Files fs.FS` | macOS, Windows and Wayland file drag entered, moved, exited or ended; Files can be nil |
 
 Coordinates in input events are DIP relative to the window's client area;
-`FrameEvent.Screen` is in physical pixels and `Scale` converts between them.
-`Screen` is valid during the event only.
+`FrameEvent.Width` and `Height` are physical pixels. Multiply a DIP length by
+`Scale` to convert it to pixels. `Surface` is valid during the event only
+and is nil with `renderer.None`.
 
 `Window.Close()` closes without a `CloseEvent`; that event is for the user's
 close button. Either way a `ClosedEvent` follows, and `Run` returns when no
@@ -294,7 +309,7 @@ add a polling loop.
 Dialogs use the initiating window's native handle, obtained before entering
 RunOnMainThread.
 
-Run `go run ./examples/nativehooks` to exercise text and file drags in two Metal
+In the ggui repository, run `go run ./examples/windowing/nativehooks` to exercise text and file drags in two Metal
 windows. `-smoke` injects Cocoa callbacks and checks window isolation, UTF-16
 selection conversion, Korean commit/next-mark ordering, replacement ranges,
 caret rectangle size, drag phases/coordinates and accessibility attachment.
