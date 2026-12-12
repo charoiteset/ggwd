@@ -293,7 +293,7 @@ func (u *UserInterface) updateImpl(force bool) error {
 	defer u.mu.Unlock()
 
 	// context can be nil when an event is fired but the loop doesn't start yet (#1928).
-	if u.context == nil {
+	if u.context == nil || !u.isRunning() {
 		return nil
 	}
 
@@ -327,6 +327,9 @@ func (u *UserInterface) updateImpl(force bool) error {
 		return err
 	}
 
+	if u.surface != nil {
+		u.surface.SetState(renderer.WindowState{Hidden: documentHidden.Invoke().Bool()})
+	}
 	sw, sh := u.screenSize()
 	if force {
 		if err := u.context.forceUpdateFrame(sw, sh, scale, u); err != nil {
@@ -871,7 +874,7 @@ func (u *UserInterface) screenSize() (int, int) {
 			return w, h
 		}
 	}
-	// Node.js has no canvas, and so no drawing buffer to report.
+	// Renderers without a drawable size use the requested canvas size in device pixels.
 	w, h := u.outsideSize()
 	f := theMonitor.DeviceScaleFactor()
 	return scaledCanvasPixels(w, f), scaledCanvasPixels(h, f)
@@ -1071,14 +1074,22 @@ func (u *UserInterface) RunOnMainThread(f func()) {
 	f()
 }
 
-// runLoop runs the loop on the calling goroutine, the only one the browser has. start, if any,
+// runLoop runs the loop on the calling goroutine, outside DOM callbacks. start, if any,
 // runs after the initialization and before the first iteration.
 func (u *UserInterface) runLoop(options *RunOptions, start func() error) (err error) {
 	u.mainThread = thread.NewNoopThread()
 
 	u.setRunning(true)
-	defer u.setRunning(false)
 	defer func() {
+		// Wait for any forced resize frame and prevent late callbacks from drawing during Stop.
+		u.mu.Lock()
+		u.setRunning(false)
+		u.mu.Unlock()
+		if u.surface != nil {
+			if releaseErr := u.surface.ReleaseSync(); releaseErr != nil {
+				err = errors.Join(err, releaseErr)
+			}
+		}
 		if termErr := u.renderer.Stop(); termErr != nil {
 			err = errors.Join(err, termErr)
 		}

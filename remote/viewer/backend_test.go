@@ -54,6 +54,8 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv(appEnv); mode != "" {
 		var err error
 		switch mode {
+		case "fake":
+			err = runFakeApp()
 		case "multi":
 			err = runMultiApp()
 		case "multi-edge":
@@ -298,9 +300,12 @@ func welcomeMode(t *testing.T, version uint16, mode string) *fakeViewer {
 		v.conn.SetVersion(version)
 	}
 	t.Cleanup(func() { v.conn.Close() })
-	info, err := ggfxremote.Info{A8: true, MaxImageSize: 4096}.MarshalBinary()
-	if err != nil {
-		t.Fatal(err)
+	info := []byte(fakeDriver)
+	if mode != "fake" {
+		info, err = ggfxremote.Info{A8: true, MaxImageSize: 4096}.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	v.send(&remote.Welcome{Version: version, Driver: info})
 	go func() {

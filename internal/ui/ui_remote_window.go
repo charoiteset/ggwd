@@ -23,8 +23,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ironpark/ggfx/host"
 	"github.com/ironpark/ggwd/remote"
+	"github.com/ironpark/ggwd/renderer"
 )
 
 // remoteWindow is one app window shown by the viewer. Its methods may be called from any
@@ -40,7 +40,7 @@ type remoteWindow struct {
 
 	// surface is created in newWindow and disposed on the loop goroutine in drainCloses (outside
 	// any frame).
-	surface *host.Surface
+	surface renderer.Surface
 
 	// Guarded by r.mu.
 	committed     bool
