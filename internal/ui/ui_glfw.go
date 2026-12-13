@@ -428,7 +428,17 @@ func (u *glfwBackend) createWindow() error {
 	s := monitor.DeviceScaleFactor()
 	width, height := initialWindowSizeForCreate(ww, wh, s, runtime.GOOS == "windows")
 	// With OpenGL, the window's context shares objects with the context the driver draws in.
-	window, err := glfw.CreateWindow(width, height, "", nil, u.ui.glContextWindow)
+	opts := u.settings.win32
+	win32 := glfw.Win32Options{SkipTaskbar: opts.SkipTaskbar, NoActivate: opts.NoActivate, DisableMinimize: opts.DisableMinimize, DisableMaximize: opts.DisableMaximize}
+	if opts.Owner != nil {
+		owner, ok := opts.Owner.(*appWindow)
+		if !ok || owner.backend.ui != u.ui || owner.backend.closed || owner.backend.window == nil {
+			return errors.New("ui: Windows owner must be an open window in this app")
+		}
+		win32.Owner = owner.backend.window
+		u.settings.win32.Owner = nil
+	}
+	window, err := glfw.CreateWindowWithOptions(width, height, "", nil, u.ui.glContextWindow, win32)
 	if err != nil {
 		return err
 	}

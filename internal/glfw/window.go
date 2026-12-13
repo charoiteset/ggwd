@@ -92,7 +92,11 @@ func (w *Window) inputWindowMonitor(monitor *Monitor) {
 	w.hasMonitor.Store(monitor != nil)
 }
 
-func CreateWindow(width, height int, title string, monitor *Monitor, share *Window) (window *Window, ferr error) {
+func CreateWindow(width, height int, title string, monitor *Monitor, share *Window) (*Window, error) {
+	return CreateWindowWithOptions(width, height, title, monitor, share, Win32Options{})
+}
+
+func CreateWindowWithOptions(width, height int, title string, monitor *Monitor, share *Window, opts Win32Options) (window *Window, ferr error) {
 	if !_glfw.initialized {
 		return nil, NotInitialized
 	}
@@ -115,6 +119,7 @@ func CreateWindow(width, height int, title string, monitor *Monitor, share *Wind
 	}
 
 	window = &Window{
+		win32:  opts,
 		native: newNativeWindowState(),
 		videoMode: VidMode{
 			Width:       width,
@@ -291,7 +296,7 @@ func WindowHint(hint Hint, value int) error {
 		_glfw.hints.refreshRate = value
 	case CocoaRetinaFramebuffer:
 		_glfw.hints.window.retina = intToBool(value)
-	case CocoaTitlebarHidden:
+	case TitlebarHidden:
 		_glfw.hints.window.titlebarHidden = intToBool(value)
 	case CocoaGraphicsSwitching:
 		_glfw.hints.context.nsgl.offline = intToBool(value)

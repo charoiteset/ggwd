@@ -27,7 +27,10 @@ func (w *Window) getWindowStyle() uint32 {
 	if w.monitor != nil {
 		style |= _WS_POPUP
 	} else {
-		style |= _WS_SYSMENU | _WS_MINIMIZEBOX
+		style |= _WS_SYSMENU
+		if !w.win32.DisableMinimize {
+			style |= _WS_MINIMIZEBOX
+		}
 		if w.decorated {
 			style |= _WS_CAPTION
 		} else {
@@ -35,7 +38,7 @@ func (w *Window) getWindowStyle() uint32 {
 		}
 		if w.resizable {
 			style |= _WS_THICKFRAME
-			if w.maxwidth == DontCare && w.maxheight == DontCare {
+			if w.canMaximize() {
 				style |= _WS_MAXIMIZEBOX
 			}
 		}
@@ -45,7 +48,15 @@ func (w *Window) getWindowStyle() uint32 {
 }
 
 func (w *Window) getWindowExStyle() uint32 {
-	var style uint32 = _WS_EX_APPWINDOW
+	var style uint32
+	if w.win32.SkipTaskbar {
+		style |= _WS_EX_TOOLWINDOW
+	} else if w.win32.Owner == nil && !w.win32.NoActivate {
+		style |= _WS_EX_APPWINDOW
+	}
+	if w.win32.NoActivate {
+		style |= _WS_EX_NOACTIVATE
+	}
 
 	if w.floating {
 		style |= _WS_EX_TOPMOST
@@ -630,6 +641,9 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 	}
 	switch uMsg {
 	case _WM_MOUSEACTIVATE:
+		if window.win32.NoActivate {
+			return _MA_NOACTIVATE
+		}
 		// HACK: Postpone cursor disabling when the window was activated by
 		//       clicking a caption button
 		if _HIWORD(uint32(lParam)) == _WM_LBUTTONDOWN {
@@ -689,6 +703,14 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 
 	case _WM_SYSCOMMAND:
 		switch wParam & 0xfff0 {
+		case _SC_MINIMIZE:
+			if window.win32.DisableMinimize {
+				return 0
+			}
+		case _SC_MAXIMIZE:
+			if !window.canMaximize() {
+				return 0
+			}
 		case _SC_SCREENSAVE, _SC_MONITORPOWER:
 			if window.monitor != nil {
 				// We are running in full screen mode, so disallow
@@ -1459,8 +1481,12 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 		frameHeight = rect.bottom - rect.top
 	}
 
+	var owner windows.HWND
+	if w.win32.Owner != nil {
+		owner = w.win32.Owner.platform.handle
+	}
 	h, err := _CreateWindowExW(exStyle, _GLFW_WNDCLASSNAME, wndconfig.title, style, frameX, frameY, frameWidth, frameHeight,
-		0, // No parent window
+		owner,
 		0, // No window menu
 		_glfw.platformWindow.instance, unsafe.Pointer(wndconfig))
 	if err != nil {
@@ -1757,7 +1783,31 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 	return nil
 }
 
+func (w *Window) detachOwner() error {
+	const parentIndex int32 = -8 // GWLP_HWNDPARENT on a top-level window
+	index := parentIndex
+	proc := procSetWindowLongW
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		proc = procSetWindowLongPtrW
+	}
+	prev, _, err := proc.Call(uintptr(w.platform.handle), uintptr(index), 0)
+	if prev == 0 && !errors.Is(err, windows.ERROR_SUCCESS) {
+		return fmt.Errorf("glfw: detach owner: %w", err)
+	}
+	w.win32.Owner = nil
+	return nil
+}
+
 func (w *Window) platformDestroyWindow() error {
+	// DestroyWindow also destroys owned HWNDs. Detach first so each ggwd
+	// window retains its own renderer lifetime and close event.
+	for _, child := range handleToWindow {
+		if child.win32.Owner == w {
+			if err := child.detachOwner(); err != nil {
+				return err
+			}
+		}
+	}
 	w.destroyDropTarget()
 	if w.monitor != nil {
 		if err := w.releaseMonitor(); err != nil {

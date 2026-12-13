@@ -313,6 +313,9 @@ func (w *appWindow) IsMinimized() bool {
 }
 
 func (w *appWindow) Minimize() {
+	if w.backend.settings.win32.DisableMinimize {
+		return
+	}
 	w.backend.call(w.backend.iconifyWindow)
 }
 

@@ -367,7 +367,7 @@ func TestWin32CustomFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Terminate()
-	for hint, v := range map[Hint]int{Visible: False, ClientAPI: NoAPI, Resizable: True, CocoaTitlebarHidden: True} {
+	for hint, v := range map[Hint]int{Visible: False, ClientAPI: NoAPI, Resizable: True, TitlebarHidden: True} {
 		if err := WindowHint(hint, v); err != nil {
 			t.Fatal(err)
 		}
@@ -376,7 +376,7 @@ func TestWin32CustomFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Destroy()
+
 	checkSize := func() {
 		t.Helper()
 		if x, y, err := w.GetSize(); err != nil || x != 480 || y != 320 {
@@ -415,5 +415,48 @@ func TestWin32CustomFrame(t *testing.T) {
 		if err != nil || (uint32(style)&_WS_MAXIMIZEBOX != 0) != (width == DontCare) {
 			t.Fatalf("width %d, style %#x, err %v", width, style, err)
 		}
+	}
+
+	if err := w.SetSizeLimits(DontCare, 150, DontCare, 450); err != nil {
+		t.Fatal(err)
+	}
+	var limits _MINMAXINFO
+	_SendMessageW(h, _WM_GETMINMAXINFO, 0, _LPARAM(uintptr(unsafe.Pointer(&limits))))
+	if limits.ptMinTrackSize.y != 150 || limits.ptMaxTrackSize.y != 450 {
+		t.Fatalf("height limits %+v", limits)
+	}
+	w.TitlebarDoubleClick()
+	if _IsZoomed(h) {
+		t.Fatal("maximized despite height limit")
+	}
+
+	child, err := CreateWindowWithOptions(320, 240, "tool", nil, nil, Win32Options{Owner: w, SkipTaskbar: true, NoActivate: true, DisableMaximize: true, DisableMinimize: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Destroy()
+	ch := child.platform.handle
+	style, err := _GetWindowLongW(ch, _GWL_STYLE)
+	if err != nil || style&(_WS_MINIMIZEBOX|_WS_MAXIMIZEBOX) != 0 || style&_WS_THICKFRAME == 0 {
+		t.Fatalf("tool style %#x, err %v", style, err)
+	}
+	ex, err := _GetWindowLongW(ch, _GWL_EXSTYLE)
+	if err != nil || ex&_WS_EX_TOOLWINDOW == 0 || ex&_WS_EX_NOACTIVATE == 0 || ex&_WS_EX_APPWINDOW != 0 {
+		t.Fatalf("tool ex style %#x, err %v", ex, err)
+	}
+	if got := _SendMessageW(ch, _WM_MOUSEACTIVATE, 0, 0); got != _MA_NOACTIVATE {
+		t.Fatalf("mouse activation %d", got)
+	}
+	if err := child.SetOpacity(0.75); err != nil {
+		t.Fatal(err)
+	}
+	if alpha, err := child.GetOpacity(); err != nil || math.Abs(float64(alpha)-0.75) > 0.01 {
+		t.Fatalf("opacity %f, err %v", alpha, err)
+	}
+	if err := w.Destroy(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := _GetWindowRect(ch); err != nil || child.win32.Owner != nil {
+		t.Fatalf("child did not survive owner close: %v", err)
 	}
 }

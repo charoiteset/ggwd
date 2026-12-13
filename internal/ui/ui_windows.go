@@ -105,7 +105,7 @@ func (u *glfwBackend) adjustWindowPosition(x, y int, monitor *Monitor) (int, int
 	if err != nil {
 		return 0, 0, err
 	}
-	if d == glfw.False {
+	if d == glfw.False || u.settings.initTitlebarHidden.Load() {
 		return x, y, nil
 	}
 
@@ -226,6 +226,30 @@ func (u *glfwBackend) setWindowResizingModeForOS(mode WindowResizingMode) error 
 }
 
 func (u *glfwBackend) initializeWindowAfterCreation(w *glfw.Window) error {
+	if microsoftgdk.IsXbox() {
+		return nil
+	}
+	opts := u.settings.win32
+	h, err := w.GetWin32Window()
+	if err != nil {
+		return err
+	}
+	// Older versions of DWM reject unsupported attributes.
+	set := func(attr, value uint32) { _ = _DwmSetWindowAttribute(h, attr, unsafe.Pointer(&value), 4) }
+	if opts.Backdrop != 0 {
+		set(38, opts.Backdrop)
+	}
+	if opts.Corner != 0 {
+		set(33, opts.Corner)
+	}
+	for i, attr := range []uint32{34, 35} {
+		if opts.ColorSet[i] {
+			set(attr, opts.Colors[i])
+		}
+	}
+	if opts.Opacity != nil && *opts.Opacity < 1 {
+		return w.SetOpacity(*opts.Opacity)
+	}
 	return nil
 }
 

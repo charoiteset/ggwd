@@ -125,6 +125,7 @@ func TestInitialMaximizeEligibility(t *testing.T) {
 		want bool
 	}{
 		{WindowOptions{Maximized: true}, false},
+		{WindowOptions{Maximized: true, Resizable: true, Windows: Win32Options{DisableMaximize: true}}, false},
 		{WindowOptions{Maximized: true, Resizable: true, MaxWidth: 600}, false},
 		{WindowOptions{Maximized: true, Resizable: true, MaxHeight: 600}, false},
 		{WindowOptions{Maximized: true, Resizable: true, MinHeight: 200}, true},

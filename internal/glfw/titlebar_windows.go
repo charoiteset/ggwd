@@ -155,8 +155,12 @@ func (w *Window) StartDrag() {
 	}
 }
 
+func (w *Window) canMaximize() bool {
+	return w.monitor == nil && w.resizable && !w.win32.DisableMaximize && w.maxwidth == DontCare && w.maxheight == DontCare
+}
+
 func (w *Window) TitlebarDoubleClick() {
-	if w.monitor != nil || !w.resizable || w.maxwidth != DontCare || w.maxheight != DontCare {
+	if !w.canMaximize() {
 		return
 	}
 	if _IsZoomed(w.platform.handle) {

@@ -39,7 +39,7 @@ type wndconfig struct {
 	mousePassthrough bool
 	scaleToMonitor   bool
 	retina           bool   // Cocoa: GLFW_COCOA_RETINA_FRAMEBUFFER
-	titlebarHidden   bool   // Cocoa: CocoaTitlebarHidden
+	titlebarHidden   bool   // Cocoa and Win32
 	frameName        string // Cocoa: GLFW_COCOA_FRAME_NAME
 	className        string // X11: GLFW_X11_CLASS_NAME
 	instanceName     string // X11: GLFW_X11_INSTANCE_NAME
@@ -129,7 +129,14 @@ type (
 	MonitorCallback         func(monitor *Monitor, event PeripheralEvent)
 )
 
+// Win32Options applies styles before CreateWindowExW sends any messages.
+type Win32Options struct {
+	SkipTaskbar, NoActivate, DisableMinimize, DisableMaximize bool
+	Owner                                                     *Window
+}
+
 type Window struct {
+	win32            Win32Options
 	native           nativeWindowState
 	resizable        bool
 	decorated        bool

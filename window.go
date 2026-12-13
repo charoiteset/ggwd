@@ -33,6 +33,8 @@ type Point struct {
 // Sizes and positions are in device-independent pixels. The platform's window has whole ones,
 // so they are rounded.
 type WindowOptions struct {
+	Windows WindowsWindowOptions
+
 	Title string
 
 	// Width and Height are the client area size. 0 uses 640x480.
@@ -97,6 +99,7 @@ func NewWindow(o *WindowOptions) (*Window, error) {
 		o = &WindowOptions{}
 	}
 	uo := &ui.WindowOptions{
+		Windows:     o.Windows.internal(),
 		Title:       o.Title,
 		Width:       dip(o.Width),
 		Height:      dip(o.Height),

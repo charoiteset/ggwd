@@ -123,9 +123,21 @@ type AppWindow interface {
 	SetHandle(handle any)
 }
 
+// Win32Options holds the native creation options of a local Windows window.
+type Win32Options struct {
+	SkipTaskbar, NoActivate          bool
+	DisableMinimize, DisableMaximize bool
+	Owner                            AppWindow
+	Backdrop, Corner                 uint32
+	Colors                           [2]uint32
+	ColorSet                         [2]bool
+	Opacity                          *float32
+}
+
 // WindowOptions describes a window to create.
 type WindowOptions struct {
-	Title string
+	Windows Win32Options
+	Title   string
 
 	// Width and Height are the client area size in device-independent pixels. 0 uses 640x480.
 	Width  int

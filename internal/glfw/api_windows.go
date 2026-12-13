@@ -343,6 +343,11 @@ const (
 	_WS_CLIPSIBLINGS                                           = 0x04000000
 	_WS_CLIPCHILDREN                                           = 0x02000000
 	_WS_DLGFRAME                                               = 0x00400000
+	_WS_EX_NOACTIVATE                                          = 0x08000000
+	_WS_EX_TOOLWINDOW                                          = 0x00000080
+	_MA_NOACTIVATE                                             = 3
+	_SC_MINIMIZE                                               = 0xf020
+	_SC_MAXIMIZE                                               = 0xf030
 	_WS_EX_APPWINDOW                                           = 0x00040000
 	_WS_EX_CLIENTEDGE                                          = 0x00000200
 	_WS_EX_LAYERED                                             = 0x00080000
@@ -853,6 +858,7 @@ var (
 	procSetLayeredWindowAttributes    = user32.NewProc("SetLayeredWindowAttributes")
 	procSetProcessDPIAware            = user32.NewProc("SetProcessDPIAware")
 	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSetWindowLongPtrW             = user32.NewProc("SetWindowLongPtrW")
 	procSetWindowLongW                = user32.NewProc("SetWindowLongW")
 	procSetWindowPlacement            = user32.NewProc("SetWindowPlacement")
 	procSetWindowPos                  = user32.NewProc("SetWindowPos")

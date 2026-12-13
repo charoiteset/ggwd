@@ -18,6 +18,7 @@ package ui
 
 import (
 	"image"
+	"runtime"
 	"sync/atomic"
 
 	"github.com/ironpark/ggwd/internal/glfw"
@@ -35,6 +36,7 @@ type windowSizeRange struct {
 // since that the platform's window does not keep for it. The app's goroutine stores them and the
 // main thread reads them, so they are atomic.
 type windowSettings struct {
+	win32 Win32Options
 	title atomic.Value
 
 	windowSizeLimit atomic.Pointer[windowSizeRange]
@@ -62,6 +64,9 @@ type windowSettings struct {
 // newWindowSettings returns the settings of a window created with o.
 func newWindowSettings(o *WindowOptions) *windowSettings {
 	s := &windowSettings{}
+	if runtime.GOOS == "windows" {
+		s.win32 = o.Windows
+	}
 	s.title.Store(o.Title)
 	p := image.Pt(640, 480)
 	if o.Width > 0 && o.Height > 0 {
@@ -77,7 +82,7 @@ func newWindowSettings(o *WindowOptions) *windowSettings {
 	s.initWindowVisible.Store(o.Visible)
 	s.initWindowMaximized.Store(o.Maximized)
 	s.initWindowTransparent.Store(o.Transparent)
-	s.initWindowUnfocused.Store(o.Unfocused)
+	s.initWindowUnfocused.Store(o.Unfocused || s.win32.NoActivate)
 	s.initTitlebarHidden.Store(o.TitlebarHidden && o.Decorated)
 	if o.TrafficLightsSet {
 		at := o.TrafficLights
@@ -124,7 +129,7 @@ func (s *windowSettings) setWindowSizeLimitsInDIP(minw, minh, maxw, maxh int) bo
 
 func (s *windowSettings) isWindowMaximizable() bool {
 	_, _, maxw, maxh := s.getWindowSizeLimitsInDIP()
-	return maxw == glfw.DontCare && maxh == glfw.DontCare
+	return !s.win32.DisableMaximize && maxw == glfw.DontCare && maxh == glfw.DontCare
 }
 
 // adjustWindowSizeBasedOnSizeLimitsInDIP adjust the size based on the window size limits.

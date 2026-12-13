@@ -259,7 +259,7 @@ func (u *glfwBackend) createWindowOnMainThread() error {
 	if u.settings.initTitlebarHidden.Load() {
 		titlebarHidden = glfw.True
 	}
-	if err := glfw.WindowHint(glfw.CocoaTitlebarHidden, titlebarHidden); err != nil {
+	if err := glfw.WindowHint(glfw.TitlebarHidden, titlebarHidden); err != nil {
 		return err
 	}
 
