@@ -74,13 +74,18 @@ func (*Window) ResetTrafficLights()           {}
 // Extend only the caption into the client. Restore zero margins when the
 // caller switches back to a system frame or enters fullscreen.
 func (w *Window) updateCaption() {
+	extend := w.decorated && w.customFrame()
+	if !extend && !w.platform.captionExtended {
+		return
+	}
 	if procDwmExtendFrameIntoClientArea.Find() != nil {
 		return
 	}
 	var margins struct{ left, right, top, bottom int32 }
-	if w.decorated && w.customFrame() {
+	if extend {
 		margins.top = int32((32*w.windowDPI() + 48) / 96)
 	}
+	w.platform.captionExtended = extend
 	procDwmExtendFrameIntoClientArea.Call(uintptr(w.platform.handle), uintptr(unsafe.Pointer(&margins)))
 }
 

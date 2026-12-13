@@ -18,13 +18,14 @@ type platformWindowState struct {
 	bigIcon   _HICON
 	smallIcon _HICON
 
-	titlebarHidden bool
-	cursorTracked  bool
-	frameAction    bool
-	iconified      bool
-	maximized      bool
-	transparent    bool // Whether to enable framebuffer transparency on DWM
-	scaleToMonitor bool
+	titlebarHidden  bool
+	captionExtended bool
+	cursorTracked   bool
+	frameAction     bool
+	iconified       bool
+	maximized       bool
+	transparent     bool // Whether to enable framebuffer transparency on DWM
+	scaleToMonitor  bool
 
 	// noRedirectionBitmap is true when the window is created without a redirection surface
 	// (WS_EX_NOREDIRECTIONBITMAP), so DWM does not stretch stale content while the window is being

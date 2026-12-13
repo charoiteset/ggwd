@@ -33,8 +33,6 @@ type Point struct {
 // Sizes and positions are in device-independent pixels. The platform's window has whole ones,
 // so they are rounded.
 type WindowOptions struct {
-	Windows WindowsWindowOptions
-
 	Title string
 
 	// Width and Height are the client area size. 0 uses 640x480.
@@ -62,12 +60,13 @@ type WindowOptions struct {
 	// that chose the DirectX driver.
 	Transparent bool
 
-	// TitlebarHidden runs the content of a decorated window under its title bar on macOS: the
-	// bar is transparent and has no title, and its traffic lights stay, at TrafficLights if
-	// that is set, the close button's top-left corner from the window's. The app draws its own
-	// header there and moves the window by it with StartDrag. Elsewhere it is ignored.
+	// TitlebarHidden extends a decorated window's client area under the system
+	// buttons on Windows and macOS. Draw a header and call StartDrag from it.
+	// Other platforms ignore this setting.
 	TitlebarHidden bool
-	TrafficLights  *Point
+	// TrafficLights places the macOS close button's top-left corner relative
+	// to the window's top-left corner when TitlebarHidden is set.
+	TrafficLights *Point
 
 	// The size limits of the client area. 0 means no limit.
 	MinWidth  float64
@@ -78,6 +77,9 @@ type WindowOptions struct {
 	// Identity optionally names the window across restarts of a remote app so a remote viewer can
 	// match and reuse the same host window. Ignored on local desktop and browser backends.
 	Identity string
+
+	// Windows configures the local Win32 window. Other backends ignore it.
+	Windows WindowsWindowOptions
 }
 
 // Window is a window created by NewWindow. Its methods can be called from any goroutine, and do
@@ -227,8 +229,8 @@ func (w *Window) SetDecorated(decorated bool) {
 	w.ui.SetDecorated(decorated)
 }
 
-// SetTitlebarHidden sets whether a decorated window's content runs under a transparent, titleless
-// title bar on macOS. Elsewhere it does nothing.
+// SetTitlebarHidden toggles a decorated window's custom header on Windows
+// and macOS. See [WindowOptions.TitlebarHidden].
 func (w *Window) SetTitlebarHidden(hidden bool) {
 	w.ui.SetTitlebarHidden(hidden)
 }
@@ -244,16 +246,15 @@ func (w *Window) SetTrafficLights(pos *Point) {
 	w.ui.SetTrafficLights(dip(pos.X), dip(pos.Y), true)
 }
 
-// StartDrag moves the window with the pointer, from the press of the left button that is still
-// down, as a press on the title bar would: what an app whose title bar is hidden does with a
-// press on its own header. It returns at once; the drag ends as the button is let go. It does
-// nothing but on macOS.
+// StartDrag begins a native window move on Windows, macOS and Wayland.
+// Call it while the left button is down on the app's header. It returns
+// immediately. Windows ends the client press as the native move takes over.
 func (w *Window) StartDrag() {
 	w.ui.StartDrag()
 }
 
-// TitlebarDoubleClick does what a double-click on the title bar does as the system is set: on
-// macOS, zoom the window, minimize it or nothing. It does nothing elsewhere.
+// TitlebarDoubleClick performs the system title bar action on macOS and
+// toggles maximize and restore on Windows and Wayland when supported.
 func (w *Window) TitlebarDoubleClick() {
 	w.ui.TitlebarDoubleClick()
 }

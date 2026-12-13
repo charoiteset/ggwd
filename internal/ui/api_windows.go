@@ -26,15 +26,19 @@ import (
 )
 
 const (
-	_CLSCTX_INPROC_SERVER          = 0x1
-	_CLSCTX_LOCAL_SERVER           = 0x4
-	_CLSCTX_REMOTE_SERVER          = 0x10
-	_CLSCTX_SERVER                 = _CLSCTX_INPROC_SERVER | _CLSCTX_LOCAL_SERVER | _CLSCTX_REMOTE_SERVER
-	_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-	_MONITOR_DEFAULTTONEAREST      = 2
-	_SM_CYCAPTION                  = 4
-	_VK_CAPITAL                    = 0x14
-	_VK_NUMLOCK                    = 0x90
+	_CLSCTX_INPROC_SERVER           = 0x1
+	_CLSCTX_LOCAL_SERVER            = 0x4
+	_CLSCTX_REMOTE_SERVER           = 0x10
+	_CLSCTX_SERVER                  = _CLSCTX_INPROC_SERVER | _CLSCTX_LOCAL_SERVER | _CLSCTX_REMOTE_SERVER
+	_DWMWA_USE_IMMERSIVE_DARK_MODE  = 20
+	_DWMWA_WINDOW_CORNER_PREFERENCE = 33
+	_DWMWA_BORDER_COLOR             = 34
+	_DWMWA_CAPTION_COLOR            = 35
+	_DWMWA_SYSTEMBACKDROP_TYPE      = 38
+	_MONITOR_DEFAULTTONEAREST       = 2
+	_SM_CYCAPTION                   = 4
+	_VK_CAPITAL                     = 0x14
+	_VK_NUMLOCK                     = 0x90
 )
 
 var (

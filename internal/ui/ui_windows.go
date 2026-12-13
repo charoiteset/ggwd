@@ -237,12 +237,12 @@ func (u *glfwBackend) initializeWindowAfterCreation(w *glfw.Window) error {
 	// Older versions of DWM reject unsupported attributes.
 	set := func(attr, value uint32) { _ = _DwmSetWindowAttribute(h, attr, unsafe.Pointer(&value), 4) }
 	if opts.Backdrop != 0 {
-		set(38, opts.Backdrop)
+		set(_DWMWA_SYSTEMBACKDROP_TYPE, opts.Backdrop)
 	}
 	if opts.Corner != 0 {
-		set(33, opts.Corner)
+		set(_DWMWA_WINDOW_CORNER_PREFERENCE, opts.Corner)
 	}
-	for i, attr := range []uint32{34, 35} {
+	for i, attr := range []uint32{_DWMWA_BORDER_COLOR, _DWMWA_CAPTION_COLOR} {
 		if opts.ColorSet[i] {
 			set(attr, opts.Colors[i])
 		}

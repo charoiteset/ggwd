@@ -137,6 +137,9 @@ type RunOptions struct {
 // The zero value is a decorated, visible, fixed-size 640x480 window
 // centered on the monitor. Sizes and positions are DIP, rounded to whole ones.
 type WindowOptions struct {
+    Windows            WindowsWindowOptions
+    TitlebarHidden     bool
+    TrafficLights      *Point
     Title              string
     Width, Height      float64
     Position           *Point   // on the monitor; nil centers
@@ -159,6 +162,8 @@ func (w *Window) SetPosition(float64, float64)
 func (w *Window) SetPositionOn(*Monitor, float64, float64) // onto another monitor
 func (w *Window) SetSizeLimits(minw, minh, maxw, maxh float64) // 0 is no limit
 func (w *Window) SetResizable(bool); SetDecorated(bool); SetFloating(bool)
+func (w *Window) SetTitlebarHidden(bool); SetTrafficLights(*Point)
+func (w *Window) StartDrag(); TitlebarDoubleClick()
 func (w *Window) Show(); Hide(); IsVisible() bool
 func (w *Window) Maximize(); Minimize(); Restore(); IsMaximized(); IsMinimized()
 func (w *Window) SetFullscreen(bool); IsFullscreen() bool
@@ -187,6 +192,42 @@ func AppendMonitors([]*Monitor) []*Monitor
 func RunOnMainThread(f func()) // runs f at once on the main thread
 func Wake()                    // queue a WakeEvent from any goroutine
 ```
+
+### Windows custom frames
+
+```go
+w, err := ggwd.NewWindow(&ggwd.WindowOptions{
+    Title: "Editor", Width: 960, Height: 640,
+    Resizable: true, MinWidth: 400, TitlebarHidden: true,
+    Windows: ggwd.WindowsWindowOptions{
+        Backdrop: ggwd.BackdropMica,
+        CornerPreference: ggwd.CornerRound,
+    },
+})
+```
+
+Keep the upper right clear for the system buttons. On a left press in the
+empty part of the header, call `w.StartDrag()`. On the second press of a
+double-click, call `w.TitlebarDoubleClick()` instead. Windows takes over
+the move and ggwd releases the client press. Use `Undecorated` to draw
+all the controls yourself. Both modes reserve a six-DIP resize zone at
+the edges when resizable and restored.
+
+A maximum width or height disables maximization. Each limit applies
+independently. To remove limits, call `w.SetSizeLimits(0, 0, 0, 0)`.
+
+The `Windows` field only affects a local Win32 window. For a floating
+palette, set `Owner` to its open document window. Closing the owner
+leaves the palette open. `SkipTaskbar` uses a tool window and `NoActivate`
+allows showing and clicking a palette without taking focus. Use
+`DisableMinimize` and `DisableMaximize` to disable these actions separately.
+
+DWM decides which backdrop, corner and color requests to honor.
+Opaque content can cover a backdrop. `Opacity` points to a whole-window
+alpha between zero and one and defaults to opaque. It is independent
+of per-pixel framebuffer transparency.
+
+### Window positions
 
 A window's position is on its monitor: `Position`, `SetPosition`, `MoveEvent` and
 `WindowOptions.Position` measure from the monitor's top-left corner, in its DIP.

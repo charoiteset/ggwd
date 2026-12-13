@@ -162,7 +162,7 @@ type WindowOptions struct {
 	Unfocused   bool
 
 	// TitlebarHidden runs a decorated window's content under its title bar, which is then
-	// transparent with no title, on macOS; elsewhere it is ignored. TrafficLights, with
+	// hidden on Windows and macOS. On macOS, TrafficLights, with
 	// TrafficLightsSet, is where the close button's top-left corner goes, in device-independent
 	// pixels from the window's top-left corner.
 	TitlebarHidden   bool

@@ -430,6 +430,22 @@ func TestWin32CustomFrame(t *testing.T) {
 		t.Fatal("maximized despite height limit")
 	}
 
+	if err := w.SetSizeLimits(DontCare, DontCare, DontCare, DontCare); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Show(); err != nil {
+		t.Fatal(err)
+	}
+	w.TitlebarDoubleClick()
+	if !_IsZoomed(h) {
+		t.Fatal("double click did not maximize")
+	}
+	w.TitlebarDoubleClick()
+	if _IsZoomed(h) {
+		t.Fatal("double click did not restore")
+	}
+	checkSize()
+
 	child, err := CreateWindowWithOptions(320, 240, "tool", nil, nil, Win32Options{Owner: w, SkipTaskbar: true, NoActivate: true, DisableMaximize: true, DisableMinimize: true})
 	if err != nil {
 		t.Fatal(err)

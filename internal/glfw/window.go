@@ -13,6 +13,7 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"runtime"
 	"unsafe"
 )
 
@@ -478,16 +479,17 @@ func (w *Window) SetSizeLimits(minwidth, minheight, maxwidth, maxheight int) err
 		return NotInitialized
 	}
 
-	if minwidth != DontCare && minheight != DontCare {
-		if minwidth < 0 || minheight < 0 {
-			return fmt.Errorf("glfw: invalid window minimum size %dx%d: %w", minwidth, minheight, InvalidValue)
-		}
+	if (minwidth != DontCare && minwidth < 0) || (minheight != DontCare && minheight < 0) {
+		return fmt.Errorf("glfw: invalid window minimum size %dx%d: %w", minwidth, minheight, InvalidValue)
+	}
+	if (maxwidth != DontCare && (maxwidth < 0 || maxwidth < minwidth)) || (maxheight != DontCare && (maxheight < 0 || maxheight < minheight)) {
+		return fmt.Errorf("glfw: invalid window maximum size %dx%d: %w", maxwidth, maxheight, InvalidValue)
 	}
 
-	if maxwidth != DontCare && maxheight != DontCare {
-		if maxwidth < 0 || maxheight < 0 || maxwidth < minwidth || maxheight < minheight {
-			return fmt.Errorf("glfw: invalid window maximum size %dx%d: %w", maxwidth, maxheight, InvalidValue)
-		}
+	// Win32 reapplies the non-client frame on changes. Avoid doing so
+	// on every WM_SIZE during a native resize.
+	if runtime.GOOS == "windows" && w.minwidth == minwidth && w.minheight == minheight && w.maxwidth == maxwidth && w.maxheight == maxheight {
+		return nil
 	}
 
 	w.minwidth = minwidth
