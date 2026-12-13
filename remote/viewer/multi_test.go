@@ -464,12 +464,26 @@ func TestMultiWindowEdgeCases(t *testing.T) {
 	cfg3.WindowID = 3
 	v.send(&cfg2)
 	v.send(&cfg3)
+	// Acknowledge both windows before KeyT, whether the renderer batches
+	// them together or separately. The app can close the socket as soon
+	// as it handles KeyT, racing any outstanding acknowledgments.
+	var drew2, drew3 bool
+	v.await("replacement frames", func(m remote.Message) bool {
+		switch m := m.(type) {
+		case *remote.Batch:
+			screens := v.screens(m)
+			drew2 = drew2 || screens[2].X > 0
+			drew3 = drew3 || screens[3].X > 0
+			v.send(&remote.Ack{Seq: m.Seq})
+		case *remote.CloseWindow, *remote.Closed:
+			t.Fatalf("unexpected close before termination: %T", m)
+		}
+		return drew2 && drew3
+	})
 	v.send(&remote.Input{WindowID: 2, Seq: 52, Kind: remote.InputKey, Key: int(ggwd.KeyT), Pressed: true})
 	var sawCloseWin bool
 	v.await("Closed on RegularTermination", func(m remote.Message) bool {
-		switch m := m.(type) {
-		case *remote.Batch:
-			v.send(&remote.Ack{Seq: m.Seq})
+		switch m.(type) {
 		case *remote.CloseWindow:
 			sawCloseWin = true
 		case *remote.Closed:
