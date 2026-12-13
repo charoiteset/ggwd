@@ -220,7 +220,7 @@ func (s *windowSettings) isInitWindowFloating() bool {
 }
 
 func (s *windowSettings) isInitWindowMaximized() bool {
-	return s.initWindowMaximized.Load()
+	return s.initWindowMaximized.Load() && s.resizingMode() == WindowResizingModeEnabled && s.isWindowMaximizable()
 }
 
 func (s *windowSettings) isInitWindowMousePassthrough() bool {

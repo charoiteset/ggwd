@@ -18,6 +18,7 @@ type platformWindowState struct {
 	bigIcon   _HICON
 	smallIcon _HICON
 
+	titlebarHidden bool
 	cursorTracked  bool
 	frameAction    bool
 	iconified      bool

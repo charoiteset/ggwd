@@ -4,7 +4,9 @@ package glfw
 
 import (
 	"math"
+	"runtime"
 	"testing"
+	"unsafe"
 )
 
 func TestDecodeDPIChangedWParam(t *testing.T) {
@@ -338,5 +340,80 @@ func TestWin32CharMessageConsumedAndResetGuards(t *testing.T) {
 	w.SetTextInputContextAt("ok", "end", 2)
 	if w.native.before != "ok" || w.native.after != "end" {
 		t.Fatalf("context after reset = (%q, %q)", w.native.before, w.native.after)
+	}
+}
+
+func TestResizeHit(t *testing.T) {
+	r := _RECT{left: -800, top: -100, right: -200, bottom: 300}
+	for _, tc := range []struct {
+		x, y int
+		want uintptr
+	}{
+		{-800, -100, _HTTOPLEFT}, {-201, -100, _HTTOPRIGHT},
+		{-799, 299, _HTBOTTOMLEFT}, {-201, 299, _HTBOTTOMRIGHT},
+		{-790, 0, _HTLEFT}, {-212, 0, _HTRIGHT}, {-500, -90, _HTTOP},
+		{-500, 288, _HTBOTTOM}, {-788, -88, _HTCLIENT},
+	} {
+		if got := resizeHit(r, tc.x, tc.y, 12); got != tc.want {
+			t.Errorf("hit(%d,%d) = %d, want %d", tc.x, tc.y, got, tc.want)
+		}
+	}
+}
+
+func TestWin32CustomFrame(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer Terminate()
+	for hint, v := range map[Hint]int{Visible: False, ClientAPI: NoAPI, Resizable: True, CocoaTitlebarHidden: True} {
+		if err := WindowHint(hint, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := CreateWindow(480, 320, "frame test", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	checkSize := func() {
+		t.Helper()
+		if x, y, err := w.GetSize(); err != nil || x != 480 || y != 320 {
+			t.Fatalf("client size %dx%d, err %v", x, y, err)
+		}
+	}
+	checkSize()
+	w.SetTitlebarHidden(false)
+	checkSize()
+	w.SetTitlebarHidden(true)
+	checkSize()
+	if err := w.SetAttrib(Decorated, False); err != nil {
+		t.Fatal(err)
+	}
+	checkSize()
+	h := w.platform.handle
+	r, err := _GetWindowRect(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lp := _LPARAM(uint16(r.left+1)) | _LPARAM(uint16(r.top+1))<<16
+	if hit := _SendMessageW(h, _WM_NCHITTEST, 0, lp); hit != _HTTOPLEFT {
+		t.Fatalf("corner hit %d", hit)
+	}
+	for _, width := range []int{600, DontCare} {
+		if err := w.SetSizeLimits(250, DontCare, width, DontCare); err != nil {
+			t.Fatal(err)
+		}
+		var m _MINMAXINFO
+		m.ptMinTrackSize.y, m.ptMaxTrackSize.y = 17, 999
+		_SendMessageW(h, _WM_GETMINMAXINFO, 0, _LPARAM(uintptr(unsafe.Pointer(&m))))
+		if m.ptMinTrackSize.x != 250 || m.ptMinTrackSize.y != 17 || m.ptMaxTrackSize.y != 999 || (width != DontCare && m.ptMaxTrackSize.x != 600) {
+			t.Fatalf("tracking limits %+v", m)
+		}
+		style, err := _GetWindowLongW(h, _GWL_STYLE)
+		if err != nil || (uint32(style)&_WS_MAXIMIZEBOX != 0) != (width == DontCare) {
+			t.Fatalf("width %d, style %#x, err %v", width, style, err)
+		}
 	}
 }

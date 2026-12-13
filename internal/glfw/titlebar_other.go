@@ -1,13 +1,13 @@
 // Copyright 2026 The ggwd Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build freebsd || linux || netbsd || windows
+//go:build freebsd || linux || netbsd
 
 package glfw
 
-// Only a Cocoa window's title bar can be hidden; elsewhere these do nothing.
+// These backends do not support hiding just the title bar.
 
-// SetTitlebarHidden does nothing: only a Cocoa window's title bar can be hidden.
+// SetTitlebarHidden does nothing here.
 func (w *Window) SetTitlebarHidden(hidden bool) {}
 
 // SetTrafficLights does nothing: only macOS has traffic lights.

@@ -30,14 +30,14 @@ func (w *Window) getWindowStyle() uint32 {
 		style |= _WS_SYSMENU | _WS_MINIMIZEBOX
 		if w.decorated {
 			style |= _WS_CAPTION
-			if w.resizable {
-				style |= _WS_THICKFRAME
-				if w.maxwidth == DontCare && w.maxheight == DontCare {
-					style |= _WS_MAXIMIZEBOX
-				}
-			}
 		} else {
 			style |= _WS_POPUP
+		}
+		if w.resizable {
+			style |= _WS_THICKFRAME
+			if w.maxwidth == DontCare && w.maxheight == DontCare {
+				style |= _WS_MAXIMIZEBOX
+			}
 		}
 	}
 
@@ -138,15 +138,14 @@ func (w *Window) applyAspectRatio(edge int, area *_RECT) error {
 	var frame _RECT
 
 	ratio := float32(w.numer) / float32(w.denom)
-	style := w.getWindowStyle()
 	exStyle := w.getWindowExStyle()
 
 	if winver.IsWindows10AnniversaryUpdateOrGreater() {
-		if err := _AdjustWindowRectExForDpi(&frame, style, false, exStyle, _GetDpiForWindow(w.platform.handle)); err != nil {
+		if err := _AdjustWindowRectExForDpi(&frame, w.frameStyle(), false, exStyle, _GetDpiForWindow(w.platform.handle)); err != nil {
 			return err
 		}
 	} else {
-		if err := _AdjustWindowRectEx(&frame, style, false, exStyle); err != nil {
+		if err := _AdjustWindowRectEx(&frame, w.frameStyle(), false, exStyle); err != nil {
 			return err
 		}
 	}
@@ -345,11 +344,11 @@ func (w *Window) updateWindowStyles() error {
 	}
 
 	if winver.IsWindows10AnniversaryUpdateOrGreater() {
-		if err := _AdjustWindowRectExForDpi(&rect, style, false, w.getWindowExStyle(), _GetDpiForWindow(w.platform.handle)); err != nil {
+		if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, w.getWindowExStyle(), _GetDpiForWindow(w.platform.handle)); err != nil {
 			return err
 		}
 	} else {
-		if err := _AdjustWindowRectEx(&rect, style, false, w.getWindowExStyle()); err != nil {
+		if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, w.getWindowExStyle()); err != nil {
 			return err
 		}
 	}
@@ -361,6 +360,7 @@ func (w *Window) updateWindowStyles() error {
 	if _, err := _SetWindowLongW(w.platform.handle, _GWL_STYLE, int32(style)); err != nil {
 		return err
 	}
+	w.updateCaption()
 	if err := _SetWindowPos(w.platform.handle, _HWND_TOP, rect.left, rect.top, rect.right-rect.left, rect.bottom-rect.top, _SWP_FRAMECHANGED|_SWP_NOACTIVATE|_SWP_NOZORDER); err != nil {
 		return err
 	}
@@ -522,13 +522,11 @@ func (w *Window) maximizeWindowManually() error {
 
 	rect := mi.rcWork
 
-	if w.maxwidth != DontCare && w.maxheight != DontCare {
-		if rect.right-rect.left > int32(w.maxwidth) {
-			rect.right = rect.left + int32(w.maxwidth)
-		}
-		if rect.bottom-rect.top > int32(w.maxheight) {
-			rect.bottom = rect.top + int32(w.maxheight)
-		}
+	if w.maxwidth != DontCare {
+		rect.right = min(rect.right, rect.left+int32(w.maxwidth))
+	}
+	if w.maxheight != DontCare {
+		rect.bottom = min(rect.bottom, rect.top+int32(w.maxheight))
 	}
 
 	s, err := _GetWindowLongW(w.platform.handle, _GWL_STYLE)
@@ -541,7 +539,7 @@ func (w *Window) maximizeWindowManually() error {
 		return err
 	}
 
-	if w.decorated {
+	if w.decorated && !w.customFrame() {
 		s, err := _GetWindowLongW(w.platform.handle, _GWL_EXSTYLE)
 		if err != nil {
 			return err
@@ -549,7 +547,7 @@ func (w *Window) maximizeWindowManually() error {
 		exStyle := uint32(s)
 		if winver.IsWindows10AnniversaryUpdateOrGreater() {
 			dpi := _GetDpiForWindow(w.platform.handle)
-			if err := _AdjustWindowRectExForDpi(&rect, style, false, exStyle, dpi); err != nil {
+			if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, exStyle, dpi); err != nil {
 				return err
 			}
 			m, err := _GetSystemMetricsForDpi(_SM_CYCAPTION, dpi)
@@ -558,7 +556,7 @@ func (w *Window) maximizeWindowManually() error {
 			}
 			_OffsetRect(&rect, 0, m)
 		} else {
-			if err := _AdjustWindowRectEx(&rect, style, false, exStyle); err != nil {
+			if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, exStyle); err != nil {
 				return err
 			}
 			m, err := _GetSystemMetrics(_SM_CYCAPTION)
@@ -624,6 +622,11 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 
 	if result, handled := window.handleNativeMessage(uMsg, uintptr(wParam), uintptr(lParam)); handled {
 		return result
+	}
+	if window.customFrame() {
+		if result, handled := window.customFrameMessage(uMsg, wParam, lParam); handled {
+			return result
+		}
 	}
 	switch uMsg {
 	case _WM_MOUSEACTIVATE:
@@ -1126,7 +1129,6 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 	case _WM_GETMINMAXINFO:
 		var frame _RECT
 		mmi := (*_MINMAXINFO)(unsafe.Pointer(lParam))
-		style := window.getWindowStyle()
 		exStyle := window.getWindowExStyle()
 
 		if window.monitor != nil {
@@ -1134,28 +1136,20 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		}
 
 		if winver.IsWindows10AnniversaryUpdateOrGreater() {
-			if err := _AdjustWindowRectExForDpi(&frame, style, false, exStyle, _GetDpiForWindow(window.platform.handle)); err != nil {
+			if err := _AdjustWindowRectExForDpi(&frame, window.frameStyle(), false, exStyle, _GetDpiForWindow(window.platform.handle)); err != nil {
 				_glfw.errors = append(_glfw.errors, err)
 				return 0
 			}
 		} else {
-			if err := _AdjustWindowRectEx(&frame, style, false, exStyle); err != nil {
+			if err := _AdjustWindowRectEx(&frame, window.frameStyle(), false, exStyle); err != nil {
 				_glfw.errors = append(_glfw.errors, err)
 				return 0
 			}
 		}
 
-		if window.minwidth != DontCare && window.minheight != DontCare {
-			mmi.ptMinTrackSize.x = int32(window.minwidth) + (frame.right - frame.left)
-			mmi.ptMinTrackSize.y = int32(window.minheight) + (frame.bottom - frame.top)
-		}
+		window.applyTrackLimits(mmi, frame)
 
-		if window.maxwidth != DontCare && window.maxheight != DontCare {
-			mmi.ptMaxTrackSize.x = int32(window.maxwidth) + (frame.right - frame.left)
-			mmi.ptMaxTrackSize.y = int32(window.maxheight) + (frame.bottom - frame.top)
-		}
-
-		if !window.decorated {
+		if window.customFrame() {
 			mh := _MonitorFromWindow(window.platform.handle, _MONITOR_DEFAULTTONEAREST)
 			mi, _ := _GetMonitorInfoW(mh)
 
@@ -1181,6 +1175,7 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		}
 
 	case _WM_DWMCOMPOSITIONCHANGED, _WM_DWMCOLORIZATIONCOLORCHANGED:
+		window.updateCaption()
 		if window.platform.transparent {
 			if err := window.updateFramebufferTransparency(); err != nil {
 				_glfw.errors = append(_glfw.errors, err)
@@ -1196,11 +1191,11 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 			oldDPI := _GetDpiForWindow(window.platform.handle)
 			newDPI := uint32(wParam)
 
-			if err := _AdjustWindowRectExForDpi(&source, window.getWindowStyle(), false, window.getWindowExStyle(), oldDPI); err != nil {
+			if err := _AdjustWindowRectExForDpi(&source, window.frameStyle(), false, window.getWindowExStyle(), oldDPI); err != nil {
 				_glfw.errors = append(_glfw.errors, err)
 				return 0
 			}
-			if err := _AdjustWindowRectExForDpi(&target, window.getWindowStyle(), false, window.getWindowExStyle(), newDPI); err != nil {
+			if err := _AdjustWindowRectExForDpi(&target, window.frameStyle(), false, window.getWindowExStyle(), newDPI); err != nil {
 				_glfw.errors = append(_glfw.errors, err)
 				return 0
 			}
@@ -1216,6 +1211,7 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		}
 
 	case _WM_DPICHANGED:
+		window.updateCaption()
 		xdpi, ydpi, xscale, yscale := decodeDPIChangedWParam(wParam)
 
 		state := windowState(window)
@@ -1453,7 +1449,7 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 			style |= _WS_MAXIMIZE
 		}
 
-		if err := _AdjustWindowRectEx(&rect, style, false, exStyle); err != nil {
+		if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, exStyle); err != nil {
 			return err
 		}
 
@@ -1473,6 +1469,13 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 	w.platform.handle = h
 
 	handleToWindow[w.platform.handle] = w
+	w.platform.titlebarHidden = wndconfig.titlebarHidden
+	if w.customFrame() {
+		w.updateCaption()
+		if err := _SetWindowPos(h, 0, 0, 0, 0, 0, _SWP_FRAMECHANGED|_SWP_NOMOVE|_SWP_NOSIZE|_SWP_NOACTIVATE|_SWP_NOZORDER); err != nil {
+			return err
+		}
+	}
 	windowState(w).dpi = w.windowDPI()
 
 	if !microsoftgdk.IsXbox() && winver.IsWindows7OrGreater() {
@@ -1523,11 +1526,11 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 		}
 
 		if winver.IsWindows10AnniversaryUpdateOrGreater() {
-			if err := _AdjustWindowRectExForDpi(&rect, style, false, exStyle, _GetDpiForWindow(w.platform.handle)); err != nil {
+			if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, exStyle, _GetDpiForWindow(w.platform.handle)); err != nil {
 				return err
 			}
 		} else {
-			if err := _AdjustWindowRectEx(&rect, style, false, exStyle); err != nil {
+			if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, exStyle); err != nil {
 				return err
 			}
 		}
@@ -1548,7 +1551,7 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 		// Adjust rect of maximized undecorated window, because by default Windows will
 		// make such a window cover the whole monitor instead of its workarea
 
-		if wndconfig.maximized && !wndconfig.decorated {
+		if wndconfig.maximized && w.customFrame() {
 			mi, _ := _GetMonitorInfoW(mh)
 			if err := _SetWindowPos(w.platform.handle, _HWND_TOP,
 				mi.rcWork.left, mi.rcWork.top, mi.rcWork.right-mi.rcWork.left, mi.rcWork.bottom-mi.rcWork.top,
@@ -1924,11 +1927,11 @@ func (w *Window) platformSetWindowPos(xpos, ypos int) error {
 		bottom: int32(ypos),
 	}
 	if winver.IsWindows10AnniversaryUpdateOrGreater() {
-		if err := _AdjustWindowRectExForDpi(&rect, w.getWindowStyle(), false, w.getWindowExStyle(), targetDPI); err != nil {
+		if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, w.getWindowExStyle(), targetDPI); err != nil {
 			return err
 		}
 	} else {
-		if err := _AdjustWindowRectEx(&rect, w.getWindowStyle(), false, w.getWindowExStyle()); err != nil {
+		if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, w.getWindowExStyle()); err != nil {
 			return err
 		}
 	}
@@ -1950,7 +1953,7 @@ func (w *Window) platformSetWindowPos(xpos, ypos int) error {
 					right:  int32(xpos),
 					bottom: int32(ypos),
 				}
-				if err := _AdjustWindowRectExForDpi(&rect, w.getWindowStyle(), false, w.getWindowExStyle(), newDPI); err != nil {
+				if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, w.getWindowExStyle(), newDPI); err != nil {
 					return err
 				}
 				if err := _SetWindowPos(w.platform.handle, 0, rect.left, rect.top, 0, 0, _SWP_NOACTIVATE|_SWP_NOZORDER|_SWP_NOSIZE); err != nil {
@@ -1989,11 +1992,11 @@ func (w *Window) platformSetWindowSize(width, height int) error {
 		}
 
 		if winver.IsWindows10AnniversaryUpdateOrGreater() {
-			if err := _AdjustWindowRectExForDpi(&rect, w.getWindowStyle(), false, w.getWindowExStyle(), _GetDpiForWindow(w.platform.handle)); err != nil {
+			if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, w.getWindowExStyle(), _GetDpiForWindow(w.platform.handle)); err != nil {
 				return err
 			}
 		} else {
-			if err := _AdjustWindowRectEx(&rect, w.getWindowStyle(), false, w.getWindowExStyle()); err != nil {
+			if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, w.getWindowExStyle()); err != nil {
 				return err
 			}
 		}
@@ -2009,22 +2012,9 @@ func (w *Window) platformSetWindowSize(width, height int) error {
 }
 
 func (w *Window) platformSetWindowSizeLimits(minwidth, minheight, maxwidth, maxheight int) error {
-	if (minwidth == DontCare || minheight == DontCare) && (maxwidth == DontCare || maxheight == DontCare) {
-		return nil
-	}
-
-	area, err := _GetWindowRect(w.platform.handle)
-	if err != nil {
-		return err
-	}
-	if err := _MoveWindow(w.platform.handle, area.left, area.top, area.right-area.left, area.bottom-area.top, true); err != nil {
-		return err
-	}
-
-	if err := w.updateWindowStyles(); err != nil {
-		return err
-	}
-	return nil
+	// Recompute the frame even when clearing the last limit, to restore
+	// WS_MAXIMIZEBOX. SetWindowPos also applies the new tracking limits.
+	return w.updateWindowStyles()
 }
 
 func (w *Window) platformSetWindowAspectRatio(numer, denom int) error {
@@ -2062,11 +2052,11 @@ func (w *Window) platformGetWindowFrameSize() (left, top, right, bottom int, err
 		bottom: int32(height),
 	}
 	if winver.IsWindows10AnniversaryUpdateOrGreater() {
-		if err := _AdjustWindowRectExForDpi(&rect, w.getWindowStyle(), false, w.getWindowExStyle(), _GetDpiForWindow(w.platform.handle)); err != nil {
+		if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, w.getWindowExStyle(), _GetDpiForWindow(w.platform.handle)); err != nil {
 			return 0, 0, 0, 0, err
 		}
 	} else {
-		if err := _AdjustWindowRectEx(&rect, w.getWindowStyle(), false, w.getWindowExStyle()); err != nil {
+		if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, w.getWindowExStyle()); err != nil {
 			return 0, 0, 0, 0, err
 		}
 	}
@@ -2150,11 +2140,11 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 				bottom: int32(ypos + height),
 			}
 			if winver.IsWindows10AnniversaryUpdateOrGreater() {
-				if err := _AdjustWindowRectExForDpi(&rect, w.getWindowStyle(), false, w.getWindowExStyle(), w.dpiForPoint(xpos, ypos)); err != nil {
+				if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(), false, w.getWindowExStyle(), w.dpiForPoint(xpos, ypos)); err != nil {
 					return err
 				}
 			} else {
-				if err := _AdjustWindowRectEx(&rect, w.getWindowStyle(), false, w.getWindowExStyle()); err != nil {
+				if err := _AdjustWindowRectEx(&rect, w.frameStyle(), false, w.getWindowExStyle()); err != nil {
 					return err
 				}
 			}
@@ -2176,10 +2166,11 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 	}
 
 	w.inputWindowMonitor(monitor)
+	w.updateCaption()
 
 	if w.monitor != nil {
 		var flags uint32 = _SWP_SHOWWINDOW | _SWP_NOACTIVATE | _SWP_NOCOPYBITS
-		if w.decorated {
+		if w.decorated || w.resizable {
 			s, err := _GetWindowLongW(w.platform.handle, _GWL_STYLE)
 			if err != nil {
 				return err
@@ -2212,7 +2203,7 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 		}
 	} else {
 		var flags uint32 = _SWP_NOACTIVATE | _SWP_NOCOPYBITS
-		if w.decorated {
+		if w.decorated || w.resizable {
 			s, err := _GetWindowLongW(w.platform.handle, _GWL_STYLE)
 			if err != nil {
 				return err
@@ -2233,13 +2224,13 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 			bottom: int32(ypos + height),
 		}
 		if winver.IsWindows10AnniversaryUpdateOrGreater() {
-			if err := _AdjustWindowRectExForDpi(&rect, w.getWindowStyle(),
+			if err := _AdjustWindowRectExForDpi(&rect, w.frameStyle(),
 				false, w.getWindowExStyle(),
 				w.dpiForPoint(xpos, ypos)); err != nil {
 				return err
 			}
 		} else {
-			if err := _AdjustWindowRectEx(&rect, w.getWindowStyle(),
+			if err := _AdjustWindowRectEx(&rect, w.frameStyle(),
 				false, w.getWindowExStyle()); err != nil {
 				return err
 			}

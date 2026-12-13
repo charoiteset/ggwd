@@ -118,3 +118,20 @@ func TestWin32ForcedResizeFrame(t *testing.T) {
 		t.Fatalf("forced resize calls = %+v, want %+v", got, want)
 	}
 }
+
+func TestInitialMaximizeEligibility(t *testing.T) {
+	for _, tc := range []struct {
+		o    WindowOptions
+		want bool
+	}{
+		{WindowOptions{Maximized: true}, false},
+		{WindowOptions{Maximized: true, Resizable: true, MaxWidth: 600}, false},
+		{WindowOptions{Maximized: true, Resizable: true, MaxHeight: 600}, false},
+		{WindowOptions{Maximized: true, Resizable: true, MinHeight: 200}, true},
+		{WindowOptions{Resizable: true}, false},
+	} {
+		if got := newWindowSettings(&tc.o).isInitWindowMaximized(); got != tc.want {
+			t.Errorf("%+v: got %v", tc.o, got)
+		}
+	}
+}
