@@ -100,3 +100,16 @@ jobs:
               GOOS=${p%/*} GOARCH=${p#*/} go build -tags "$tags" ./...
             done
           done
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build and test WebAssembly
+        env:
+          GOOS: js
+          GOARCH: wasm
+        run: |
+          go build ./...
+          go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/ui ./internal/colormode ./exp/textinput

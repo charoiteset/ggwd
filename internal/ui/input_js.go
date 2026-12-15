@@ -206,7 +206,6 @@ func isKeyString(str string) bool {
 }
 
 var (
-	jsKeyboard                          = js.Global().Get("navigator").Get("keyboard")
 	jsKeyboardLayoutAvailable           bool
 	jsKeyboardGetLayoutMap              js.Value
 	jsKeyboardGetLayoutMapCh            chan js.Value
@@ -215,11 +214,19 @@ var (
 )
 
 func init() {
+	var jsKeyboard js.Value
+	if nav := js.Global().Get("navigator"); nav.Truthy() {
+		jsKeyboard = nav.Get("keyboard")
+	}
 	if !jsKeyboard.Truthy() {
 		return
 	}
 
-	jsKeyboardGetLayoutMap = jsKeyboard.Get("getLayoutMap").Call("bind", jsKeyboard)
+	getLayoutMap := jsKeyboard.Get("getLayoutMap")
+	if !getLayoutMap.Truthy() {
+		return
+	}
+	jsKeyboardGetLayoutMap = getLayoutMap.Call("bind", jsKeyboard)
 	jsKeyboardGetLayoutMapCh = make(chan js.Value, 1)
 	jsKeyboardGetLayoutMapThenCallback = js.FuncOf(func(this js.Value, args []js.Value) any {
 		jsKeyboardGetLayoutMapCh <- args[0]

@@ -23,10 +23,7 @@ import (
 	"github.com/ironpark/ggwd/internal/ui"
 )
 
-var (
-	document = js.Global().Get("document")
-	body     = document.Get("body")
-)
+var document = js.Global().Get("document")
 
 func init() {
 	if !document.Truthy() {
@@ -117,6 +114,22 @@ func newTextareaElement(id string) js.Value {
 }
 
 func (t *textInputImpl) init() {
+	body := document.Get("body")
+	if w := js.Global().Get("window"); !body.Truthy() && w.Truthy() {
+		loaded := make(chan struct{})
+		onLoad := js.FuncOf(func(this js.Value, args []js.Value) any {
+			close(loaded)
+			return nil
+		})
+		w.Call("addEventListener", "load", onLoad, map[string]any{"once": true})
+		<-loaded
+		onLoad.Release()
+		body = document.Get("body")
+	}
+	if !body.Truthy() {
+		return
+	}
+
 	t.sender.events = t.events
 	hook.AppendHookOnBeforeUpdate(func() error {
 		t.dismissVirtualKeyboardIfNeeded()
@@ -230,7 +243,9 @@ func (t *textInputImpl) init() {
 	}))
 	body.Call("appendChild", t.textareaElement)
 	body.Call("appendChild", t.dummyTextareaElement)
-	ui.Get().SetTextInputFocusedFunc(t.textInputElementFocused)
+	if u := ui.Get(); u != nil {
+		u.SetTextInputFocusedFunc(t.textInputElementFocused)
+	}
 
 	js.Global().Call("eval", `
 // Process the textarea element under user-interaction events.

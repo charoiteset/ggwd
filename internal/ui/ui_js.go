@@ -99,9 +99,29 @@ var (
 )
 
 var (
-	documentHasFocus = document.Get("hasFocus").Call("bind", document)
-	documentHidden   = js.Global().Get("Object").Call("getOwnPropertyDescriptor", js.Global().Get("Document").Get("prototype"), "hidden").Get("get").Call("bind", document)
+	documentHasFocus js.Value
+	documentHidden   js.Value
 )
+
+func bindDocumentHidden() js.Value {
+	constructor := js.Global().Get("Document")
+	if !constructor.Truthy() {
+		return js.Undefined()
+	}
+	prototype := constructor.Get("prototype")
+	if !prototype.Truthy() {
+		return js.Undefined()
+	}
+	desc := js.Global().Get("Object").Call("getOwnPropertyDescriptor", prototype, "hidden")
+	if !desc.Truthy() || !desc.Get("get").Truthy() {
+		return js.Undefined()
+	}
+	return desc.Get("get").Call("bind", document)
+}
+
+func isDocumentHidden() bool {
+	return documentHidden.Truthy() && documentHidden.Invoke().Bool()
+}
 
 func (u *UserInterface) SetFullscreen(fullscreen bool) {
 	if !canvas.Truthy() {
@@ -250,10 +270,10 @@ func (u *UserInterface) suspended() bool {
 }
 
 func (u *UserInterface) isFocused() bool {
-	if !documentHasFocus.Invoke().Bool() {
+	if documentHasFocus.Truthy() && !documentHasFocus.Invoke().Bool() {
 		return false
 	}
-	if documentHidden.Invoke().Bool() {
+	if isDocumentHidden() {
 		return false
 	}
 	return true
@@ -328,7 +348,7 @@ func (u *UserInterface) updateImpl(force bool) error {
 	}
 
 	if u.surface != nil {
-		u.surface.SetState(renderer.WindowState{Hidden: documentHidden.Invoke().Bool()})
+		u.surface.SetState(renderer.WindowState{Hidden: isDocumentHidden()})
 	}
 	sw, sh := u.screenSize()
 	if force {
@@ -456,13 +476,21 @@ func (u *UserInterface) init() error {
 		runnableOnUnfocused: true,
 		hiDPIEnabled:        true,
 	}
-	u.setLastDeviceScaleFactor(theMonitor.DeviceScaleFactor())
+	u.setLastDeviceScaleFactor(u.deviceScaleFactor())
 
 	// document is undefined on node.js
 	if !document.Truthy() {
 		return nil
 	}
 
+	if hasFocus := document.Get("hasFocus"); hasFocus.Truthy() {
+		documentHasFocus = hasFocus.Call("bind", document)
+	}
+	documentHidden = bindDocumentHidden()
+
+	if !window.Truthy() {
+		return nil
+	}
 	if !document.Get("body").Truthy() {
 		ch := make(chan struct{})
 		window.Call("addEventListener", "load", js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -470,6 +498,9 @@ func (u *UserInterface) init() error {
 			return nil
 		}))
 		<-ch
+		if !document.Get("body").Truthy() {
+			return nil
+		}
 	}
 
 	u.setWindowEventHandlers(window)
@@ -835,7 +866,7 @@ func (u *UserInterface) initOnMainThread(options *RunOptions) error {
 	u.setRunning(true)
 
 	u.hiDPIEnabled = !options.DisableHiDPI
-	u.setLastDeviceScaleFactor(theMonitor.DeviceScaleFactor())
+	u.setLastDeviceScaleFactor(u.deviceScaleFactor())
 	u.watchDevicePixelRatio()
 
 	if u.shouldFocusFirst(options) {
@@ -895,6 +926,13 @@ func (u *UserInterface) updateScreenSize() {
 			}
 		}
 	}
+}
+
+func (u *UserInterface) deviceScaleFactor() float64 {
+	if !u.hiDPIEnabled {
+		return 1
+	}
+	return rawDevicePixelRatio()
 }
 
 func rawDevicePixelRatio() float64 {
@@ -1032,7 +1070,7 @@ func (m *Monitor) Position() (x, y float64) {
 }
 
 func (m *Monitor) DeviceScaleFactor() float64 {
-	if !theUI.hiDPIEnabled {
+	if theUI != nil && !theUI.hiDPIEnabled {
 		return 1
 	}
 	return rawDevicePixelRatio()

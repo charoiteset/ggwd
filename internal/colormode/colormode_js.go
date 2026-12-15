@@ -16,9 +16,13 @@ package colormode
 
 import "syscall/js"
 
-var (
-	matchMedia = js.Global().Get("window").Get("matchMedia")
-)
+var matchMedia js.Value
+
+func init() {
+	if w := js.Global().Get("window"); w.Truthy() {
+		matchMedia = w.Get("matchMedia")
+	}
+}
 
 func systemColorMode() ColorMode {
 	if !matchMedia.Truthy() {
