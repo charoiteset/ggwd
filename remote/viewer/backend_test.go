@@ -237,13 +237,13 @@ func runApp() error {
 
 // fakeViewer is the viewer's end: it reads the app's messages into a channel.
 type fakeViewer struct {
-	t    *testing.T
-	conn *remote.Conn
-	msgs chan remote.Message
-	errs chan error
-	shm  []byte
-	app  *exec.Cmd
-	out  *bytes.Buffer
+	t       *testing.T
+	conn    *remote.Conn
+	msgs    chan remote.Message
+	recvErr error // read only after msgs is closed
+	shm     []byte
+	app     *exec.Cmd
+	out     *bytes.Buffer
 }
 
 func socketPath(t *testing.T) string {
@@ -291,7 +291,7 @@ func welcomeMode(t *testing.T, version uint16, mode string) *fakeViewer {
 	if err != nil {
 		t.Fatalf("the app did not connect: %v\n%s", err, out)
 	}
-	v := &fakeViewer{t: t, conn: remote.NewConn(c), msgs: make(chan remote.Message, 64), errs: make(chan error, 1), app: app, out: out}
+	v := &fakeViewer{t: t, conn: remote.NewConn(c), msgs: make(chan remote.Message, 64), app: app, out: out}
 	if version != 0 {
 		v.conn.SetVersion(version)
 	}
@@ -301,7 +301,8 @@ func welcomeMode(t *testing.T, version uint16, mode string) *fakeViewer {
 		for {
 			m, err := v.conn.Receive()
 			if err != nil {
-				v.errs <- err
+				v.recvErr = err
+				close(v.msgs)
 				return
 			}
 			v.msgs <- m
@@ -322,7 +323,11 @@ func (v *fakeViewer) next(timeout time.Duration) remote.Message {
 	v.t.Helper()
 	for {
 		select {
-		case m := <-v.msgs:
+		case m, ok := <-v.msgs:
+			// Deliver queued messages, especially Closed, before reporting EOF.
+			if !ok {
+				v.t.Fatalf("the connection ended: %v\n%s", v.recvErr, v.out)
+			}
 			if sm, ok := m.(*remote.SharedMemory); ok {
 				b, err := sm.Map()
 				if err != nil {
@@ -332,8 +337,6 @@ func (v *fakeViewer) next(timeout time.Duration) remote.Message {
 				continue
 			}
 			return m
-		case err := <-v.errs:
-			v.t.Fatalf("the connection ended: %v\n%s", err, v.out)
 		case <-time.After(timeout):
 			return nil
 		}
@@ -443,13 +446,22 @@ func TestApp(t *testing.T) {
 		}
 	}
 	v.send(&remote.Close{WindowID: 1})
-	v.await("Closed", func(m remote.Message) bool {
-		_, ok := m.(*remote.Closed)
-		return ok
-	})
+	v.expectFinalClose(1)
 	if err := v.app.Wait(); err != nil {
 		t.Errorf("the app ended with %v\n%s", err, v.out)
 	}
+}
+
+// The app sends its last surface releases and Closed without waiting for
+// an ack. Using await here would race the app closing its socket.
+func (v *fakeViewer) expectFinalClose(surfaces int) {
+	v.t.Helper()
+	b := expect[*remote.Batch](v)
+	got := string(v.shm[b.Offset : b.Offset+b.Length])
+	if b.Present || strings.Count(got, " ReleaseSync") != surfaces || !strings.HasSuffix(got, " ReleaseSync Submit") {
+		v.t.Fatalf("expected final release of %d surfaces, got %q present=%t", surfaces, got, b.Present)
+	}
+	expect[*remote.Closed](v)
 }
 
 // await returns the first message pred accepts, acking the batches before it.

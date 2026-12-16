@@ -224,7 +224,6 @@ func TestMultiWindowAndMultiMonitor(t *testing.T) {
 			if !b.Present {
 				sawFlushBeforeClose = true
 			}
-			v.send(&remote.Ack{Seq: b.Seq})
 			return false
 		}
 		cw, ok := m.(*remote.CloseWindow)
@@ -257,27 +256,9 @@ func TestMultiWindowAndMultiMonitor(t *testing.T) {
 	// ggui.App.Close() does, and verify ONLY a single Closed arrives with NO preceding CloseWindow.
 	v.send(&remote.Config{WindowID: 3, Width: 150, Height: 90, PixelWidth: 150, PixelHeight: 90, Scale: 1, Focused: true, Visible: true, MonitorID: "mon-1", MonitorWidth: 1440, MonitorHeight: 900, RefreshRate: 60})
 	v.send(&remote.Config{WindowID: 4, Width: 100, Height: 60, PixelWidth: 100, PixelHeight: 60, Scale: 1, Focused: false, Visible: true, MonitorID: "mon-2", MonitorWidth: 2560, MonitorHeight: 1440, RefreshRate: 120})
-	v.await("w3/w4 initial frame", func(m remote.Message) bool {
-		b, ok := m.(*remote.Batch)
-		if !ok {
-			return false
-		}
-		v.send(&remote.Ack{Seq: b.Seq})
-		return true
-	})
-
+	v.awaitBothFrames(3, 4)
 	sendKey(3, ggwd.KeyQ)
-	var sawCloseWin bool
-	v.await("final Closed", func(m remote.Message) bool {
-		if _, ok := m.(*remote.CloseWindow); ok {
-			sawCloseWin = true
-		}
-		_, ok := m.(*remote.Closed)
-		return ok
-	})
-	if sawCloseWin {
-		t.Errorf("closing all remaining windows sent CloseWindow before Closed (would destroy mainWin)")
-	}
+	v.expectFinalClose(2)
 	if err := v.app.Wait(); err != nil {
 		t.Fatalf("multi app exited with %v\n%s", err, v.out)
 	}
@@ -397,10 +378,6 @@ func TestMultiWindowEdgeCases(t *testing.T) {
 	}
 	v.send(cfg1)
 	v.await("initial FocusEvent(false)", func(m remote.Message) bool {
-		if b, ok := m.(*remote.Batch); ok {
-			v.send(&remote.Ack{Seq: b.Seq})
-			return false
-		}
 		s, ok := m.(*remote.SetTitle)
 		return ok && s.WindowID == 1 && s.Title == "focus-ev=1 focused=false"
 	})
@@ -421,10 +398,6 @@ func TestMultiWindowEdgeCases(t *testing.T) {
 	v.send(&minCfg)
 	v.send(&remote.Input{WindowID: 1, Seq: 50, Kind: remote.InputMouseMove, X: 1, Y: 1})
 	v.await("Idle{50} while minimized", func(m remote.Message) bool {
-		if b, ok := m.(*remote.Batch); ok {
-			v.send(&remote.Ack{Seq: b.Seq})
-			return false
-		}
 		idle, ok := m.(*remote.Idle)
 		return ok && idle.InputSeq == 50
 	})
@@ -436,8 +409,6 @@ func TestMultiWindowEdgeCases(t *testing.T) {
 	var gotO2, gotO3, gotCW1 bool
 	v.await("replacement open+close", func(m remote.Message) bool {
 		switch m := m.(type) {
-		case *remote.Batch:
-			v.send(&remote.Ack{Seq: m.Seq})
 		case *remote.Closed:
 			t.Fatalf("received premature Closed before ClosedEvent could open replacement window")
 		case *remote.OpenWindow:
@@ -464,40 +435,32 @@ func TestMultiWindowEdgeCases(t *testing.T) {
 	cfg3.WindowID = 3
 	v.send(&cfg2)
 	v.send(&cfg3)
-	// Acknowledge both windows before KeyT, whether the renderer batches
-	// them together or separately. The app can close the socket as soon
-	// as it handles KeyT, racing any outstanding acknowledgments.
-	var drew2, drew3 bool
-	v.await("replacement frames", func(m remote.Message) bool {
-		switch m := m.(type) {
-		case *remote.Batch:
-			screens := v.screens(m)
-			drew2 = drew2 || screens[2].X > 0
-			drew3 = drew3 || screens[3].X > 0
-			v.send(&remote.Ack{Seq: m.Seq})
-		case *remote.CloseWindow, *remote.Closed:
-			t.Fatalf("unexpected close before termination: %T", m)
-		}
-		return drew2 && drew3
-	})
+	v.awaitBothFrames(2, 3)
 	v.send(&remote.Input{WindowID: 2, Seq: 52, Kind: remote.InputKey, Key: int(ggwd.KeyT), Pressed: true})
-	var sawCloseWin bool
-	v.await("Closed on RegularTermination", func(m remote.Message) bool {
-		switch m.(type) {
-		case *remote.CloseWindow:
-			sawCloseWin = true
-		case *remote.Closed:
-			return true
-		}
-		return false
-	})
-	if sawCloseWin {
-		t.Errorf("RegularTermination sent CloseWindow before Closed")
-	}
+	v.expectFinalClose(2)
 	if err := v.app.Wait(); err != nil {
 		t.Fatalf("multi-edge app exited with %v\n%s", err, v.out)
 	}
 	if strings.Contains(v.out.String(), "panic") {
 		t.Fatalf("multi-edge app output contained panic:\n%s", v.out)
 	}
+}
+
+// Drain both initial frames before asking the app to exit. They can
+// arrive in one batch or separately. await acknowledges skipped batches.
+func (v *fakeViewer) awaitBothFrames(first, second uint32) {
+	v.t.Helper()
+	var drewFirst, drewSecond bool
+	m := v.await("both replacement frames", func(m remote.Message) bool {
+		switch m := m.(type) {
+		case *remote.Batch:
+			screens := v.screens(m)
+			drewFirst = drewFirst || screens[first].X > 0
+			drewSecond = drewSecond || screens[second].X > 0
+		case *remote.CloseWindow, *remote.Closed:
+			v.t.Fatalf("unexpected close before termination: %T", m)
+		}
+		return drewFirst && drewSecond
+	})
+	v.send(&remote.Ack{Seq: m.(*remote.Batch).Seq})
 }
