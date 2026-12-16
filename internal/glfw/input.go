@@ -614,3 +614,13 @@ func GetClipboardString() (string, error) {
 	}
 	return platformGetClipboardString()
 }
+
+// GetClipboardData returns the clipboard as the first of the MIME types
+// mimes it holds, and that type. A clipboard that holds none of them gives
+// an error that wraps FormatUnavailable.
+func GetClipboardData(mimes []string) ([]byte, string, error) {
+	if !_glfw.initialized {
+		return nil, "", NotInitialized
+	}
+	return platformGetClipboardData(mimes)
+}

@@ -20,6 +20,11 @@ const (
 	wlClipboardReadTimeout  = 500 * time.Millisecond
 	wlClipboardWriteTimeout = 5 * time.Second
 	wlClipboardMaxBytes     = 16 << 20 // 16 MiB
+
+	// Data other than text, such as a screenshot, is larger and slower to
+	// encode than text, and is of no use cut short.
+	wlClipboardDataReadTimeout = 2 * time.Second
+	wlClipboardDataMaxBytes    = 64 << 20 // 64 MiB
 )
 
 var wlClipboardMIMEPriority = []string{
@@ -731,23 +736,33 @@ func wlReadDataOffer(offer uintptr, mime string, timeout time.Duration) (string,
 		return "", nil
 	}
 
-	var fds [2]int
-	if err := unix.Pipe2(fds[:], unix.O_CLOEXEC); err != nil {
-		return "", fmt.Errorf("glfw: wayland: clipboard pipe failed: %w", PlatformError)
+	deadline := time.Now().Add(timeout)
+	readFD, err := wlReceiveDataOffer(offer, mime, deadline)
+	if err != nil {
+		return "", err
 	}
-	readFD, writeFD := fds[0], fds[1]
 	defer unix.Close(readFD)
 
-	deadline := time.Now().Add(timeout)
+	return wlReadPipeUntil(readFD, deadline)
+}
+
+// wlReceiveDataOffer asks the source of offer to write it as mime into a
+// pipe and returns the pipe's read end, which the caller closes.
+func wlReceiveDataOffer(offer uintptr, mime string, deadline time.Time) (int, error) {
+	var fds [2]int
+	if err := unix.Pipe2(fds[:], unix.O_CLOEXEC); err != nil {
+		return -1, fmt.Errorf("glfw: wayland: clipboard pipe failed: %w", PlatformError)
+	}
+	readFD, writeFD := fds[0], fds[1]
 
 	wlDataOfferReceiveReq(offer, mime, int32(writeFD))
 	// Immediately close the write end in our process so EOF is delivered once the sender finishes.
 	_ = unix.Close(writeFD)
 	if err := wlFlushDisplayUntil(deadline); err != nil {
-		return "", err
+		_ = unix.Close(readFD)
+		return -1, err
 	}
-
-	return wlReadPipeUntil(readFD, deadline)
+	return readFD, nil
 }
 
 func wlReadPipeUntil(readFD int, deadline time.Time) (string, error) {
@@ -856,6 +871,102 @@ func wlSetClipboardString(str string) error {
 		wlDisplayFlush(wl.display)
 	}
 	return nil
+}
+
+// wlGetClipboardData returns the clipboard as the first of mimes it is
+// offered in, and that type.
+func wlGetClipboardData(mimes []string) ([]byte, string, error) {
+	wl := &_glfw.platformWindow.wl
+	data := &wl.seat.data
+
+	// What the app put there itself is text, and reading it back through
+	// the compositor would wait on the app's own main thread.
+	if data.selectionSource != 0 {
+		for _, mime := range mimes {
+			if slices.Contains(wlClipboardMIMEPriority, mime) {
+				return []byte(data.clipboardText), mime, nil
+			}
+		}
+		return nil, "", fmt.Errorf("glfw: wayland: the clipboard holds none of %v: %w", mimes, FormatUnavailable)
+	}
+
+	var mime string
+	for _, m := range mimes {
+		if slices.Contains(data.selectionOfferMIME, m) {
+			mime = m
+			break
+		}
+	}
+	if data.selectionOffer == 0 || mime == "" || wl.display == 0 {
+		return nil, "", fmt.Errorf("glfw: wayland: the clipboard holds none of %v: %w", mimes, FormatUnavailable)
+	}
+
+	deadline := time.Now().Add(wlClipboardDataReadTimeout)
+	readFD, err := wlReceiveDataOffer(data.selectionOffer, mime, deadline)
+	if err != nil {
+		return nil, "", err
+	}
+	defer unix.Close(readFD)
+
+	out, err := wlReadPipeAll(readFD, deadline, wlClipboardDataMaxBytes)
+	if err != nil {
+		return nil, "", err
+	}
+	return out, mime, nil
+}
+
+// wlReadPipeAll reads readFD to its end. Unlike wlReadPipeUntil it fails
+// rather than return part of what was sent, which data such as an image
+// cannot be used as.
+func wlReadPipeAll(readFD int, deadline time.Time, maxBytes int) ([]byte, error) {
+	if err := unix.SetNonblock(readFD, true); err != nil {
+		return nil, fmt.Errorf("glfw: wayland: clipboard nonblock failed: %w", PlatformError)
+	}
+
+	var out []byte
+	var chunk [64 << 10]byte
+	pollFDs := [1]unix.PollFd{{Fd: int32(readFD), Events: unix.POLLIN}}
+
+	for {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return nil, fmt.Errorf("glfw: wayland: clipboard receive timed out: %w", PlatformError)
+		}
+		ms := max(int(rem/time.Millisecond), 1)
+
+		pollFDs[0].Revents = 0
+		n, err := unix.Poll(pollFDs[:], ms)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("glfw: wayland: clipboard poll failed: %w", PlatformError)
+		}
+		if n == 0 {
+			return nil, fmt.Errorf("glfw: wayland: clipboard receive timed out: %w", PlatformError)
+		}
+
+		for {
+			nr, rerr := unix.Read(readFD, chunk[:])
+			if nr > 0 {
+				if len(out)+nr > maxBytes {
+					return nil, fmt.Errorf("glfw: wayland: clipboard data is larger than %d bytes: %w", maxBytes, PlatformError)
+				}
+				out = append(out, chunk[:nr]...)
+				continue
+			}
+			if nr == 0 {
+				return out, nil
+			}
+			if rerr == unix.EINTR {
+				continue
+			}
+			if rerr == unix.EAGAIN || rerr == unix.EWOULDBLOCK {
+				break
+			}
+			return nil, fmt.Errorf("glfw: wayland: clipboard read failed: %v: %w", rerr, PlatformError)
+		}
+	}
 }
 
 func wlGetClipboardString() (string, error) {

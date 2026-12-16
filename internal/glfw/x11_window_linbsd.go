@@ -1058,7 +1058,9 @@ func getSelectionString(selection _Atom) (string, error) {
 					&bytesAfter,
 					&data)
 
-				if itemCount != 0 {
+				// An owner may send what it holds, such as an image, in
+				// whatever type was asked for, which is not text.
+				if itemCount != 0 && actualType == target {
 					received = true
 					str = append(str, goString(data)...)
 				}

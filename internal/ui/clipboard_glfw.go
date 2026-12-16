@@ -37,3 +37,18 @@ func (u *UserInterface) SetClipboardText(text string) error {
 	u.RunOnMainThread(func() { err = (*glfw.Window)(nil).SetClipboardString(text) })
 	return err
 }
+
+// ClipboardData returns the system clipboard as the first of the MIME types
+// mimes it holds, and that type, or no type when it holds none of them.
+func (u *UserInterface) ClipboardData(mimes []string) ([]byte, string, error) {
+	if u.remote != nil {
+		return nil, "", errors.ErrUnsupported
+	}
+	var data []byte
+	typ, err := "", errClipboardNotRunning
+	u.RunOnMainThread(func() { data, typ, err = glfw.GetClipboardData(mimes) })
+	if errors.Is(err, glfw.FormatUnavailable) {
+		return nil, "", nil
+	}
+	return data, typ, err
+}

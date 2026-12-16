@@ -15,6 +15,20 @@ func ClipboardText() (string, error) {
 	return ui.Get().ClipboardText()
 }
 
+// ClipboardData returns what the system clipboard holds as the first of the
+// MIME types types it holds it in, such as "image/png", and that type. It
+// returns no data and no type when the clipboard holds none of them. It
+// needs Run to have started.
+//
+// It reads the clipboard of X11 and Wayland. On macOS and Windows, in the
+// browser and through a remote viewer it returns an error that wraps
+// errors.ErrUnsupported.
+//
+// ClipboardData can be called from any goroutine.
+func ClipboardData(types ...string) (data []byte, typ string, err error) {
+	return ui.Get().ClipboardData(types)
+}
+
 // SetClipboardText puts text on the system clipboard; see ClipboardText. On
 // X11 the app owns what it puts there, so it is gone once the app ends unless
 // a clipboard manager took a copy, as desktops' usually do. Text with a NUL
