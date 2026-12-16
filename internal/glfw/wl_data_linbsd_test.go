@@ -31,6 +31,9 @@ func TestWlReadPipeAllReadsToEnd(t *testing.T) {
 		defer unix.Close(writeFD)
 		for rest := want; len(rest) > 0; {
 			n, err := unix.Write(writeFD, rest)
+			if err == unix.EINTR {
+				continue
+			}
 			if err != nil {
 				return
 			}

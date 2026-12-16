@@ -955,7 +955,7 @@ func wlReadPipeAll(readFD int, deadline time.Time, maxBytes int) ([]byte, error)
 				out = append(out, chunk[:nr]...)
 				continue
 			}
-			if nr == 0 {
+			if nr == 0 && rerr == nil {
 				return out, nil
 			}
 			if rerr == unix.EINTR {

@@ -15,9 +15,11 @@ func ClipboardText() (string, error) {
 	return ui.Get().ClipboardText()
 }
 
-// ClipboardData returns what the system clipboard holds as the first of the
-// MIME types types it holds it in, such as "image/png", and that type. It
-// returns no data and no type when the clipboard holds none of them. It
+// ClipboardData returns what the system clipboard holds as the first MIME type
+// in types that it holds, such as "image/png", and that type. It returns no
+// data and no type when the clipboard holds none of them. A non-empty typ with
+// empty data is possible when the source sends zero bytes or a Wayland
+// compositor refuses an unfocused read by closing the pipe immediately. It
 // needs Run to have started.
 //
 // It reads the clipboard of X11 and Wayland. On macOS and Windows, in the
