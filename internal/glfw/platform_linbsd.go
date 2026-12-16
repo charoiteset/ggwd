@@ -533,6 +533,13 @@ func platformGetClipboardString() (string, error) {
 	return x11GetClipboardString()
 }
 
+func platformGetClipboardData(mimes []string) ([]byte, string, error) {
+	if activePlatform == PlatformWayland {
+		return wlGetClipboardData(mimes)
+	}
+	return x11GetClipboardData(mimes)
+}
+
 func (w *Window) platformSetTextInputEnabled(enabled bool) {
 	if activePlatform == PlatformWayland {
 		w.wlSetTextInputEnabled(enabled)

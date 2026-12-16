@@ -12,3 +12,9 @@ func (u *UserInterface) ClipboardText() (string, error) { return "", errors.ErrU
 // SetClipboardText puts text on the system clipboard, which the browser takes
 // only asynchronously.
 func (u *UserInterface) SetClipboardText(string) error { return errors.ErrUnsupported }
+
+// ClipboardData returns the system clipboard in one of the MIME types mimes,
+// which the browser does not give.
+func (u *UserInterface) ClipboardData([]string) ([]byte, string, error) {
+	return nil, "", errors.ErrUnsupported
+}
