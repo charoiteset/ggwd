@@ -38,7 +38,7 @@ func TestMacOSTextInputIndicator(t *testing.T) {
 	if nsWindow == 0 {
 		t.Fatal("native handle is nil")
 	}
-	view := nsWindow.Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	if view == 0 {
 		t.Fatal("contentView is nil")
 	}
@@ -141,7 +141,7 @@ func TestMacOSNSTextInputClientRangesAndReplacements(t *testing.T) {
 	}
 	defer w.Close()
 
-	view := objc.ID(native.Handle(w)).Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	if view == 0 {
 		t.Fatal("contentView is nil")
 	}
@@ -389,7 +389,7 @@ func TestMacOSOrderedKeyDownAndCommitMerge(t *testing.T) {
 	defer w.Close()
 
 	nsWindow := objc.ID(native.Handle(w))
-	view := nsWindow.Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	w.SetTextInputEnabled(true)
 	w.SetTextInputOrdered(true)
 	w.SetTextInputContext("", "")
@@ -712,7 +712,7 @@ func TestMacOSOrderedFalseRegression(t *testing.T) {
 	defer w.Close()
 
 	nsWindow := objc.ID(native.Handle(w))
-	view := nsWindow.Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	w.SetTextInputEnabled(true)
 	w.SetTextInputContext("", "")
 	ggwd.DrainEventsForTest()
@@ -787,7 +787,7 @@ func TestMacOSCandidateMousePairingAndAppClickPreservesMarkedText(t *testing.T) 
 	defer w.Close()
 
 	nsWindow := objc.ID(native.Handle(w))
-	view := nsWindow.Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	w.SetTextInputEnabled(true)
 	w.SetTextInputOrdered(true)
 	w.SetTextInputContext("", "")
@@ -984,8 +984,7 @@ func TestMacOSResetTextInputAndSeqStaleGuard(t *testing.T) {
 	}
 	defer w.Close()
 
-	nsWindow := objc.ID(native.Handle(w))
-	view := nsWindow.Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	w.SetTextInputEnabled(true)
 	w.SetTextInputOrdered(true)
 	w.SetTextInputContext("ab", "cd")
@@ -1119,7 +1118,7 @@ func TestMacOSReplacedTextAndCaretInvalidation(t *testing.T) {
 	defer w.Close()
 
 	nsWindow := objc.ID(native.Handle(w))
-	view := nsWindow.Send(objc.RegisterName("contentView"))
+	view := objc.ID(native.RenderView(w))
 	delegate := nsWindow.Send(objc.RegisterName("delegate"))
 	w.SetTextInputEnabled(true)
 	w.SetTextInputOrdered(true)

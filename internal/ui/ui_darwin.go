@@ -349,13 +349,18 @@ func (u *glfwBackend) nativeWindow() (uintptr, error) {
 	return u.window.GetCocoaWindow()
 }
 
-// surfaceTarget returns the native handles of the window: the window's content view.
+// surfaceTarget returns the native handles of the window: the top render view (GLFWContentView)
+// inside the layer-backed container contentView so sibling native views can live behind it.
 func (u *glfwBackend) surfaceTarget() (renderer.Target, error) {
 	w, err := u.nativeWindow()
 	if err != nil {
 		return renderer.Target{}, err
 	}
-	return renderer.Target{Platform: renderer.PlatformCocoa, NSWindow: w, NSView: uintptr(cocoa.NSWindow{ID: objc.ID(w)}.ContentView().ID)}, nil
+	nsView := u.window.RenderView()
+	if nsView == 0 {
+		nsView = uintptr(cocoa.NSWindow{ID: objc.ID(w)}.ContentView().ID)
+	}
+	return renderer.Target{Platform: renderer.PlatformCocoa, NSWindow: w, NSView: nsView}, nil
 }
 
 // updateSurfaceWindowState tells the surface whether the user is resizing the window and whether

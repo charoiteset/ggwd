@@ -6,16 +6,26 @@
 package glfw
 
 import (
+	"image"
+	"sync/atomic"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/ironpark/ggwd/internal/cocoa"
 )
 
 type platformWindowState struct {
-	object   objc.ID // NSWindow
-	delegate objc.ID // GLFWWindowDelegate
-	view     objc.ID // GLFWContentView
-	layer    objc.ID // CALayer
+	object    objc.ID // NSWindow
+	delegate  objc.ID // GLFWWindowDelegate
+	container objc.ID // GGWDContainerView (layer-backed NSWindow.contentView)
+	view      objc.ID // GLFWContentView (top layer-hosting render view)
+	layer     objc.ID // CALayer
+
+	// passThrough holds an immutable slice of unoccluded native child view rects
+	// (logical window coordinates, top-left origin) where GLFWContentView passes
+	// hitTest:, mouseMoved:, and cursorUpdate: through to sibling child views.
+	passThrough         atomic.Pointer[[]image.Rectangle]
+	cursorInPassThrough bool
 
 	maximized bool
 	occluded  bool

@@ -7,6 +7,7 @@ package glfw
 
 import (
 	"errors"
+	"image"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -214,6 +215,22 @@ func (w *Window) SetAccessibilityHandlers(children func() uintptr, hitTest func(
 }
 
 func (w *Window) AccessibilityView() uintptr { return w.platformAccessibilityView() }
+
+// ContentView returns the layer-backed container NSView on macOS, or 0 elsewhere.
+func (w *Window) ContentView() uintptr { return w.platformContentView() }
+
+// RenderView returns the top layer-hosting render NSView on macOS, or 0 elsewhere.
+func (w *Window) RenderView() uintptr { return w.platformRenderView() }
+
+// SetPassThroughRects publishes logical top-left rectangles where the top render view
+// passes pointer/hit-test events through to sibling native child views underneath.
+func (w *Window) SetPassThroughRects(rects []image.Rectangle) { w.platformSetPassThroughRects(rects) }
+
+// FocusRenderView restores native keyboard focus to the top render view.
+func (w *Window) FocusRenderView() { w.platformFocusRenderView() }
+
+// HasNativeChildFocus reports whether a hosted native child view currently holds OS focus.
+func (w *Window) HasNativeChildFocus() bool { return w.platformHasNativeChildFocus() }
 
 // MouseDownEvent returns the active initiating NSEvent for a left-button
 // press or drag on macOS while the button is still down, or 0 elsewhere.

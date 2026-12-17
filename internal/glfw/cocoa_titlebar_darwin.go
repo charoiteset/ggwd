@@ -61,7 +61,7 @@ func (w *Window) SetTitlebarHidden(hidden bool) {
 		mask &^= nsWindowStyleMaskFullSizeContentView
 	}
 	w.platform.object.Send(sel_setStyleMask, mask)
-	w.platform.object.Send(sel_makeFirstResponder, w.platform.view)
+	w.restoreFirstResponderIfNeeded()
 	if hidden {
 		w.platform.object.Send(sel_setTitlebarAppearsTransparent, true)
 		w.platform.object.Send(sel_setTitleVisibility, 1) // NSWindowTitleHidden

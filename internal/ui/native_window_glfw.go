@@ -7,6 +7,7 @@ package ui
 
 import (
 	"errors"
+	"image"
 	"io/fs"
 	"sync/atomic"
 
@@ -43,6 +44,29 @@ func (w *appWindow) SetTextInputRect(x, y, width, height float64) {
 
 func (w *appWindow) AccessibilityView() (view uintptr) {
 	w.withNativeWindow(func(n *glfw.Window) { view = n.AccessibilityView() })
+	return
+}
+
+func (w *appWindow) ContentView() (view uintptr) {
+	w.withNativeWindow(func(n *glfw.Window) { view = n.ContentView() })
+	return
+}
+
+func (w *appWindow) RenderView() (view uintptr) {
+	w.withNativeWindow(func(n *glfw.Window) { view = n.RenderView() })
+	return
+}
+
+func (w *appWindow) SetPassThroughRects(rects []image.Rectangle) {
+	w.withNativeWindow(func(n *glfw.Window) { n.SetPassThroughRects(rects) })
+}
+
+func (w *appWindow) FocusRenderView() {
+	w.withNativeWindow(func(n *glfw.Window) { n.FocusRenderView() })
+}
+
+func (w *appWindow) HasNativeChildFocus() (focused bool) {
+	w.withNativeWindow(func(n *glfw.Window) { focused = n.HasNativeChildFocus() })
 	return
 }
 

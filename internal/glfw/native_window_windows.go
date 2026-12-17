@@ -4,8 +4,10 @@
 package glfw
 
 import (
-	"golang.org/x/sys/windows"
+	"image"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var nativeIMM = windows.NewLazySystemDLL("imm32.dll")
@@ -19,7 +21,12 @@ var (
 	immNotify           = nativeIMM.NewProc("ImmNotifyIME")
 )
 
-func (w *Window) platformAccessibilityView() uintptr { return 0 }
+func (w *Window) platformAccessibilityView() uintptr            { return 0 }
+func (w *Window) platformContentView() uintptr                  { return 0 }
+func (w *Window) platformRenderView() uintptr                   { return 0 }
+func (w *Window) platformSetPassThroughRects([]image.Rectangle) {}
+func (w *Window) platformFocusRenderView()                      {}
+func (w *Window) platformHasNativeChildFocus() bool             { return false }
 
 func (w *Window) cancelWin32Composition() {
 	hwnd := uintptr(w.platform.handle)

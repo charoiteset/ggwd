@@ -110,6 +110,11 @@ type AppWindow interface {
 	SetTextInputContextAt(before, after string, seq uint64)
 	SetTextInputRect(x, y, width, height float64)
 	AccessibilityView() uintptr
+	ContentView() uintptr
+	RenderView() uintptr
+	SetPassThroughRects(rects []image.Rectangle)
+	FocusRenderView()
+	HasNativeChildFocus() bool
 	SetAccessibilityHandlers(children func() uintptr, hitTest func(x, y float64) uintptr)
 	SetGetObjectHandler(func(wparam, lparam uintptr) (uintptr, bool))
 	MouseDownEvent() uintptr

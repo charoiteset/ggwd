@@ -4,6 +4,7 @@
 package glfw
 
 import (
+	"image"
 	"sync"
 	"unicode/utf16"
 
@@ -230,14 +231,50 @@ func (w *Window) platformAccessibilityView() uintptr {
 	if w.native.accessibilityView != 0 {
 		return w.native.accessibilityView
 	}
+	parent := w.platform.container
+	if parent == 0 {
+		parent = w.platform.view
+	}
 	v := objc.ID(accessibilityClass()).Send(sel_alloc).Send(sel_init)
-	v.Send(sel_setFrame, cocoa.SendRect(w.platform.view, sel_bounds))
+	v.Send(sel_setFrame, cocoa.SendRect(parent, sel_bounds))
 	v.Send(sel_setAutoresizingMask, uint(2|16))
 	theGoWindows[v] = w
-	w.platform.view.Send(sel_addSubview, v)
-	v.Send(sel_release) // The content view owns its lifetime.
+	parent.Send(sel_addSubview, v)
+	v.Send(sel_release) // The container view owns its lifetime.
 	w.native.accessibilityView = uintptr(v)
 	return uintptr(v)
+}
+
+func (w *Window) platformContentView() uintptr {
+	return uintptr(w.platform.container)
+}
+
+func (w *Window) platformRenderView() uintptr {
+	return uintptr(w.platform.view)
+}
+
+func (w *Window) platformSetPassThroughRects(rects []image.Rectangle) {
+	if len(rects) == 0 {
+		w.platform.passThrough.Store(nil)
+		return
+	}
+	cp := make([]image.Rectangle, len(rects))
+	copy(cp, rects)
+	w.platform.passThrough.Store(&cp)
+}
+
+func (w *Window) platformFocusRenderView() {
+	if w.platform.object != 0 && w.platform.view != 0 {
+		w.platform.object.Send(sel_makeFirstResponder, w.platform.view)
+	}
+}
+
+func (w *Window) platformHasNativeChildFocus() bool {
+	if w.platform.object == 0 {
+		return false
+	}
+	fr := w.platform.object.Send(sel_firstResponder)
+	return fr != 0 && fr != w.platform.object && fr != w.platform.container && fr != w.platform.view
 }
 
 func (w *Window) markedString() string {
@@ -419,6 +456,9 @@ func (w *Window) platformCancelMousePress() {
 }
 
 func (w *Window) handleCocoaMouseDown(self, event objc.ID, button MouseButton) {
+	if w.platform.object != 0 && w.platform.object.Send(sel_firstResponder) != self {
+		w.platform.object.Send(sel_makeFirstResponder, self)
+	}
 	if w.native.ordered && w.native.textEnabled && w.hasMarkedText() {
 		if ctx := self.Send(sel_inputContext); ctx != 0 {
 			tx := w.beginKeyTransaction()

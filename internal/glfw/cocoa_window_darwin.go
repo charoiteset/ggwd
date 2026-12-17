@@ -32,8 +32,41 @@ var nsCalibratedRGBColorSpace = cocoa.NSString_alloc().InitWithUTF8String("NSCal
 var (
 	class_GLFWWindow         objc.Class
 	class_GLFWWindowDelegate objc.Class
+	class_GGWDContainerView  objc.Class
 	class_GLFWContentView    objc.Class
 )
+
+var (
+	sel_hitTest        = objc.RegisterName("hitTest:")
+	sel_firstResponder = objc.RegisterName("firstResponder")
+	sel_setWantsLayer  = objc.RegisterName("setWantsLayer:")
+)
+
+func (w *Window) pointInPassThrough(logicalX, logicalY float64) bool {
+	p := w.platform.passThrough.Load()
+	if p == nil || len(*p) == 0 {
+		return false
+	}
+	pt := image.Pt(int(math.Floor(logicalX)), int(math.Floor(logicalY)))
+	for _, r := range *p {
+		if pt.In(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// restoreFirstResponderIfNeeded restores firstResponder to the render view only
+// when no hosted native child view currently holds focus (e.g. after setStyleMask:).
+func (w *Window) restoreFirstResponderIfNeeded() {
+	if w.platform.object == 0 || w.platform.view == 0 {
+		return
+	}
+	fr := w.platform.object.Send(sel_firstResponder)
+	if fr == 0 || fr == w.platform.object || fr == w.platform.container || fr == w.platform.view {
+		w.platform.object.Send(sel_makeFirstResponder, w.platform.view)
+	}
+}
 
 // translateKey converts a macOS virtual key code to a GLFW key constant.
 func translateKey(keyCode uint16) Key {
@@ -346,6 +379,19 @@ func registerGLFWClasses() error {
 		return fmt.Errorf("glfw: failed to register GLFWWindowDelegate class: %w", err)
 	}
 
+	// GGWDContainerView — layer-backed NSWindow.contentView that hosts sibling
+	// native child views underneath GLFWContentView (layer-hosting render view).
+	class_GGWDContainerView, err = objc.RegisterClass(
+		"GGWDContainerView",
+		objc.GetClass("NSView"),
+		nil,
+		nil,
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("glfw: failed to register GGWDContainerView class: %w", err)
+	}
+
 	// GLFWContentView — NSView subclass.
 	class_GLFWContentView, err = objc.RegisterClass(
 		"GLFWContentView",
@@ -353,6 +399,20 @@ func registerGLFWClasses() error {
 		[]*objc.Protocol{objc.GetProtocol("NSTextInputClient")},
 		nil,
 		[]objc.MethodDef{
+			{
+				Cmd: sel_hitTest,
+				Fn: func(self objc.ID, _ objc.SEL, point cocoa.NSPoint) objc.ID {
+					window := getGoWindow(self)
+					if window != nil {
+						bounds := cocoa.SendRect(self, sel_frame)
+						logicalY := bounds.Size.Height - point.Y
+						if window.pointInPassThrough(point.X, logicalY) {
+							return 0
+						}
+					}
+					return objc.SendSuper[objc.ID](self, sel_hitTest, point)
+				},
+			},
 			// Mouse button events.
 			{
 				Cmd: objc.RegisterName("mouseDown:"),
@@ -774,10 +834,17 @@ func registerGLFWClasses() error {
 			},
 			{
 				Cmd: objc.RegisterName("cursorUpdate:"),
-				Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+				Fn: func(self objc.ID, _ objc.SEL, event objc.ID) {
 					window := getGoWindow(self)
 					if window == nil {
 						return
+					}
+					if window.cursorMode != CursorDisabled && event != 0 {
+						pos := cocoa.Send[cocoa.NSPoint](event, sel_locationInWindow)
+						contentRect := cocoa.SendRect(window.platform.view, sel_frame)
+						if window.pointInPassThrough(pos.X, contentRect.Size.Height-pos.Y) {
+							return
+						}
 					}
 					updateCursorImage(window)
 				},
@@ -1095,6 +1162,21 @@ func handleMouseMoved(window *Window, event objc.ID) {
 		contentRect := cocoa.SendRect(window.platform.view, sel_frame)
 		pos.Y = contentRect.Size.Height - pos.Y
 
+		if window.pointInPassThrough(pos.X, pos.Y) {
+			if !window.platform.cursorInPassThrough {
+				window.platform.cursorInPassThrough = true
+				window.inputCursorEnter(false)
+			}
+			window.platform.cursorWarpDeltaX = 0
+			window.platform.cursorWarpDeltaY = 0
+			return
+		}
+		if window.platform.cursorInPassThrough {
+			window.platform.cursorInPassThrough = false
+			window.inputCursorEnter(true)
+			updateCursorImage(window)
+		}
+
 		window.inputCursorPos(pos.X, pos.Y, translateFlags(uintptr(event.Send(sel_modifierFlags))))
 	}
 
@@ -1220,7 +1302,12 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, fbconfig_ *fbconfi
 		name.ID.Send(sel_release)
 	}
 
-	// Create the content view.
+	// Create the layer-backed container (contentView) and top render view (GLFWContentView).
+	containerID := objc.ID(class_GGWDContainerView).Send(sel_alloc).Send(sel_init)
+	containerID.Send(sel_setWantsLayer, true)
+	containerID.Send(sel_setAutoresizingMask, uint(2|16))
+	window.platform.container = containerID
+
 	viewID := objc.ID(class_GLFWContentView).Send(sel_alloc).Send(sel_init)
 	setGoWindow(viewID, window)
 	window.platform.view = viewID
@@ -1234,7 +1321,10 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, fbconfig_ *fbconfi
 		nsWindow.Send(sel_setBackgroundColor, objc.ID(class_NSColor).Send(sel_clearColor))
 	}
 
-	nsWindow.Send(sel_setContentView, viewID)
+	nsWindow.Send(sel_setContentView, containerID)
+	viewID.Send(sel_setFrame, cocoa.SendRect(containerID, sel_bounds))
+	viewID.Send(sel_setAutoresizingMask, uint(2|16))
+	containerID.Send(sel_addSubview, viewID)
 	nsWindow.Send(sel_makeFirstResponder, viewID)
 	titleStr := cocoa.NSString_alloc().InitWithUTF8String(wndconfig.title)
 	nsWindow.Send(sel_setTitle, titleStr.ID)
@@ -1366,9 +1456,14 @@ func (w *Window) platformDestroyWindow() error {
 
 	if w.platform.view != 0 {
 		// The view's theGoWindows entry is removed in the dealloc callback, which fires
-		// only after the NSWindow releases its content view.
+		// only after the container releases its subviews.
 		w.platform.view.Send(sel_release)
 		w.platform.view = 0
+	}
+
+	if w.platform.container != 0 {
+		w.platform.container.Send(sel_release)
+		w.platform.container = 0
 	}
 
 	if w.platform.object != 0 {
@@ -1646,7 +1741,7 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 
 	w.platform.object.Send(sel_setStyleMask, styleMask)
 	// HACK: Changing the style mask can cause the first responder to be cleared
-	w.platform.object.Send(sel_makeFirstResponder, w.platform.view)
+	w.restoreFirstResponderIfNeeded()
 
 	if w.monitor != nil {
 		w.platform.object.Send(sel_setLevel, uintptr(NSMainMenuWindowLevel+1))
@@ -1796,7 +1891,7 @@ func (w *Window) platformSetWindowDecorated(enabled bool) error {
 		mask &^= (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | nsWindowStyleMaskFullSizeContentView)
 	}
 	w.platform.object.Send(sel_setStyleMask, mask)
-	w.platform.object.Send(sel_makeFirstResponder, w.platform.view)
+	w.restoreFirstResponderIfNeeded()
 	if enabled {
 		if w.platform.titlebarHidden {
 			w.platform.object.Send(sel_setTitlebarAppearsTransparent, true)

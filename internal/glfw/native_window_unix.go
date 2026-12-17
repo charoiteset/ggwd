@@ -5,9 +5,16 @@
 
 package glfw
 
-func (w *Window) platformEnableDrag() error          { return nil }
-func (w *Window) platformAccessibilityView() uintptr { return 0 }
-func (w *Window) platformMouseDownEvent() uintptr    { return 0 }
+import "image"
+
+func (w *Window) platformEnableDrag() error                     { return nil }
+func (w *Window) platformAccessibilityView() uintptr            { return 0 }
+func (w *Window) platformContentView() uintptr                  { return 0 }
+func (w *Window) platformRenderView() uintptr                   { return 0 }
+func (w *Window) platformSetPassThroughRects([]image.Rectangle) {}
+func (w *Window) platformFocusRenderView()                      {}
+func (w *Window) platformHasNativeChildFocus() bool             { return false }
+func (w *Window) platformMouseDownEvent() uintptr               { return 0 }
 
 func (w *Window) x11CancelMousePress() {
 	if _glfw.platformWindow.display != 0 {

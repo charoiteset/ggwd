@@ -21,6 +21,7 @@ package native
 import (
 	"errors"
 	"fmt"
+	"image"
 
 	"github.com/ironpark/ggwd"
 	"github.com/ironpark/ggwd/internal/ui"
@@ -119,6 +120,35 @@ func Handle(w *ggwd.Window) uintptr {
 // The view is valid until the window closes.
 func AccessibilityView(w *ggwd.Window) uintptr {
 	return windowbridge.UI(w).AccessibilityView()
+}
+
+// ContentView returns the layer-backed container NSView owned by w on macOS (the window's
+// contentView, suitable for hosting native child views underneath RenderView), or 0 elsewhere.
+func ContentView(w *ggwd.Window) uintptr {
+	return windowbridge.UI(w).ContentView()
+}
+
+// RenderView returns the top layer-hosting render NSView owned by w on macOS, or 0 elsewhere.
+// Native child views inserted below RenderView composite behind transparent holes in the GPU surface.
+func RenderView(w *ggwd.Window) uintptr {
+	return windowbridge.UI(w).RenderView()
+}
+
+// SetPassThroughRects publishes logical top-left rectangles where RenderView passes hit-testing,
+// pointer movement, scroll, and cursor updates through to sibling native child views underneath.
+func SetPassThroughRects(w *ggwd.Window, rects []image.Rectangle) {
+	windowbridge.UI(w).SetPassThroughRects(rects)
+}
+
+// FocusRenderView restores native keyboard focus to RenderView (e.g. when moving focus out of
+// a hosted native child view back to ggui).
+func FocusRenderView(w *ggwd.Window) {
+	windowbridge.UI(w).FocusRenderView()
+}
+
+// HasNativeChildFocus reports whether a hosted native child view currently holds OS keyboard focus.
+func HasNativeChildFocus(w *ggwd.Window) bool {
+	return windowbridge.UI(w).HasNativeChildFocus()
 }
 
 // SetAccessibilityHandlers supplies the macOS accessibility container's children (an
