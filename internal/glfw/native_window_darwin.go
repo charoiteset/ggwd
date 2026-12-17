@@ -215,10 +215,18 @@ var accessibilityClass = sync.OnceValue(func() objc.Class {
 			return objc.ID(class_NSArray).Send(sel_array)
 		}},
 		{Cmd: objc.RegisterName("accessibilityHitTest:"), Fn: func(self objc.ID, _ objc.SEL, p cocoa.NSPoint) objc.ID {
-			if w := getGoWindow(self); w != nil && w.native.accessibilityHitTest != nil {
-				return objc.ID(w.native.accessibilityHitTest(p.X, p.Y))
+			w := getGoWindow(self)
+			if w == nil || w.native.accessibilityHitTest == nil {
+				return 0
 			}
-			return 0
+			if w.platform.object != 0 && w.platform.view != 0 {
+				winRect := cocoa.Send[cocoa.NSRect](w.platform.object, objc.RegisterName("convertRectFromScreen:"), cocoa.NSRect{Origin: p})
+				contentRect := cocoa.SendRect(w.platform.view, sel_frame)
+				if w.pointInPassThrough(winRect.Origin.X, contentRect.Size.Height-winRect.Origin.Y) {
+					return 0
+				}
+			}
+			return objc.ID(w.native.accessibilityHitTest(p.X, p.Y))
 		}},
 	})
 	if err != nil {
@@ -274,7 +282,17 @@ func (w *Window) platformHasNativeChildFocus() bool {
 		return false
 	}
 	fr := w.platform.object.Send(sel_firstResponder)
-	return fr != 0 && fr != w.platform.object && fr != w.platform.container && fr != w.platform.view
+	if fr == 0 || fr == w.platform.object || fr == w.platform.container || fr == w.platform.view {
+		return false
+	}
+	if w.native.accessibilityView != 0 && uintptr(fr) == w.native.accessibilityView {
+		return false
+	}
+	// Do not treat ggwd's own exp/textinput client as an external native child view.
+	if cls := objc.GetClass("GGWDTextInputClient"); cls != 0 && cocoa.Send[bool](fr, objc.RegisterName("isKindOfClass:"), cls) {
+		return false
+	}
+	return true
 }
 
 func (w *Window) markedString() string {
@@ -456,7 +474,7 @@ func (w *Window) platformCancelMousePress() {
 }
 
 func (w *Window) handleCocoaMouseDown(self, event objc.ID, button MouseButton) {
-	if w.platform.object != 0 && w.platform.object.Send(sel_firstResponder) != self {
+	if w.platformHasNativeChildFocus() {
 		w.platform.object.Send(sel_makeFirstResponder, self)
 	}
 	if w.native.ordered && w.native.textEnabled && w.hasMarkedText() {
@@ -498,7 +516,7 @@ func (w *Window) handleCocoaMouseDragged(self, event objc.ID, button MouseButton
 	if button == MouseButton1 {
 		w.noteMouseDown(event)
 	}
-	handleMouseMoved(w, event)
+	handleMouseMoved(w, event, false)
 }
 
 func (w *Window) handleCocoaMouseUp(self, event objc.ID, button MouseButton) {

@@ -42,6 +42,15 @@ var (
 	sel_setWantsLayer  = objc.RegisterName("setWantsLayer:")
 )
 
+func (w *Window) hasPressedMouseButton() bool {
+	for i := MouseButton(0); i <= MouseButtonLast; i++ {
+		if w.mouseButtons[i] == Press {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *Window) pointInPassThrough(logicalX, logicalY float64) bool {
 	p := w.platform.passThrough.Load()
 	if p == nil || len(*p) == 0 {
@@ -484,7 +493,7 @@ func registerGLFWClasses() error {
 					if window == nil {
 						return
 					}
-					handleMouseMoved(window, event)
+					handleMouseMoved(window, event, true)
 				},
 			},
 			{
@@ -528,7 +537,11 @@ func registerGLFWClasses() error {
 					if window.cursorMode == CursorHidden {
 						showCursor(window)
 					}
-					window.inputCursorEnter(false)
+					wasInHole := window.platform.cursorInPassThrough
+					window.platform.cursorInPassThrough = false
+					if !wasInHole {
+						window.inputCursorEnter(false)
+					}
 				},
 			},
 			{
@@ -538,6 +551,15 @@ func registerGLFWClasses() error {
 					if window == nil {
 						return
 					}
+					if window.cursorMode != CursorDisabled && window.platform.object != 0 && window.platform.view != 0 {
+						pos := cocoa.Send[cocoa.NSPoint](window.platform.object, sel_mouseLocationOutsideOfEventStream)
+						contentRect := cocoa.SendRect(window.platform.view, sel_frame)
+						if window.pointInPassThrough(pos.X, contentRect.Size.Height-pos.Y) {
+							window.platform.cursorInPassThrough = true
+							return
+						}
+					}
+					window.platform.cursorInPassThrough = false
 					if window.cursorMode == CursorHidden {
 						hideCursor(window)
 					}
@@ -1141,8 +1163,11 @@ func setGoWindow(id objc.ID, window *Window) {
 	theGoWindows[id] = window
 }
 
-// handleMouseMoved processes mouse movement events.
-func handleMouseMoved(window *Window, event objc.ID) {
+// handleMouseMoved processes mouse movement events. When filterPassThrough is
+// true (normal hover moves, never captured drags), points inside an unoccluded
+// native child view pass-through rect emit a synthetic leave and are suppressed
+// so ggui clears hover and the native child owns pointer/cursor updates.
+func handleMouseMoved(window *Window, event objc.ID, filterPassThrough bool) {
 	if window.cursorMode == CursorDisabled {
 		dx := cocoa.Send[float64](event, sel_deltaX)
 		dy := cocoa.Send[float64](event, sel_deltaY)
@@ -1162,19 +1187,21 @@ func handleMouseMoved(window *Window, event objc.ID) {
 		contentRect := cocoa.SendRect(window.platform.view, sel_frame)
 		pos.Y = contentRect.Size.Height - pos.Y
 
-		if window.pointInPassThrough(pos.X, pos.Y) {
-			if !window.platform.cursorInPassThrough {
-				window.platform.cursorInPassThrough = true
-				window.inputCursorEnter(false)
+		if filterPassThrough && !window.hasPressedMouseButton() {
+			if window.pointInPassThrough(pos.X, pos.Y) {
+				if !window.platform.cursorInPassThrough {
+					window.platform.cursorInPassThrough = true
+					window.inputCursorEnter(false)
+				}
+				window.platform.cursorWarpDeltaX = 0
+				window.platform.cursorWarpDeltaY = 0
+				return
 			}
-			window.platform.cursorWarpDeltaX = 0
-			window.platform.cursorWarpDeltaY = 0
-			return
-		}
-		if window.platform.cursorInPassThrough {
-			window.platform.cursorInPassThrough = false
-			window.inputCursorEnter(true)
-			updateCursorImage(window)
+			if window.platform.cursorInPassThrough {
+				window.platform.cursorInPassThrough = false
+				window.inputCursorEnter(true)
+				updateCursorImage(window)
+			}
 		}
 
 		window.inputCursorPos(pos.X, pos.Y, translateFlags(uintptr(event.Send(sel_modifierFlags))))

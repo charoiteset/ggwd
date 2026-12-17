@@ -42,4 +42,16 @@ func TestPointInPassThrough(t *testing.T) {
 	if w.pointInPassThrough(200, 100) {
 		t.Fatal("cleared passThrough should not match")
 	}
+
+	if w.hasPressedMouseButton() {
+		t.Fatal("expected hasPressedMouseButton == false initially")
+	}
+	w.mouseButtons[MouseButton1] = Press
+	if !w.hasPressedMouseButton() {
+		t.Fatal("expected hasPressedMouseButton == true while button pressed")
+	}
+	w.mouseButtons[MouseButton1] = Release
+	if w.hasPressedMouseButton() {
+		t.Fatal("expected hasPressedMouseButton == false after release")
+	}
 }
